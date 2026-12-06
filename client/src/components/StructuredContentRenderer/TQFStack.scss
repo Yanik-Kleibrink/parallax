@@ -102,8 +102,8 @@ $tqf-min-height: calc(2 * 0.9rem + 2px);
     &:not(.structured-content__tqf *) {
       @container structured-content-container not (max-width: #{$breakpoint-inline-tqfs}) {
         position: absolute;
-        left: calc(100% + 2.5rem);
-        width: min(calc(100cqw - $max-width - 2.5rem), 0.5 * $max-width);
+        left: calc(100% + $tqf-sidebar-gap);
+        width: $tqf-sidebar-width;
         margin: 0;
       }
     }

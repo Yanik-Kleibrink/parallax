@@ -14,3 +14,10 @@ $breakpoint-mobile: 200ch;
 
 $breakpoint-inline-tqfs: #{1.3 * $max-width};
 $breakpoint-base-selector: 30ch;
+
+// The sidebar of the TQF stacks beside the text (above $breakpoint-inline-tqfs): its gap to the text and its width.
+$tqf-sidebar-gap: 2.5rem;
+$tqf-sidebar-width: min(
+  calc(100cqw - $max-width - $tqf-sidebar-gap),
+  0.5 * $max-width
+);

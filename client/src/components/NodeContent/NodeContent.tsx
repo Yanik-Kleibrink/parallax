@@ -18,6 +18,7 @@ import {
   useLayoutEffect,
 } from "react";
 
+import { EmphasisPills } from "./EmphasisPills";
 import "./NodeContent.scss";
 
 /**
@@ -295,11 +296,13 @@ export function NodeContent({
   return (
     <div ref={scrollRef} className="node-content-wrapper">
       <div className="node-content-container">
-        <div className="node-content">
-          {nodeContent && (
-            <StructuredContentList contents={nodeContent} context={context} />
-          )}
-        </div>
+        <EmphasisPills scrollRef={scrollRef}>
+          <div className="node-content">
+            {nodeContent && (
+              <StructuredContentList contents={nodeContent} context={context} />
+            )}
+          </div>
+        </EmphasisPills>
       </div>
     </div>
   );

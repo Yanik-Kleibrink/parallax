@@ -31,3 +31,62 @@
     max-width: min(100%, $max-width);
   }
 }
+
+// The pills that point to emphasized TQFs above or below the visible part (see EmphasisPills.tsx).
+// Each sits in a strip of no height that sticks to the top or bottom edge of the scroller, above the stacks (z-index 20 and 21 while open).
+.emphasis-pill {
+  position: sticky;
+  z-index: 30;
+  height: 0;
+
+  &--up {
+    top: 0.5rem;
+  }
+
+  &--down {
+    bottom: 0.5rem;
+
+    .emphasis-pill__button {
+      bottom: 0;
+    }
+  }
+
+  &__button {
+    position: absolute;
+    left: 50%;
+    translate: -50% 0;
+
+    display: grid;
+    place-items: center;
+    width: 1.75rem;
+    height: 1.75rem;
+    padding: 0;
+
+    font-size: 1rem;
+    font-weight: 600;
+    line-height: 1;
+    color: white;
+
+    background: $color-emphasis;
+    border: none;
+    border-radius: 50%;
+    box-shadow: 0 2px 6px rgba(0, 0, 0, 0.18);
+
+    cursor: pointer;
+    transition: background 0.15s ease;
+
+    &:hover,
+    &:focus-visible {
+      background: color-mix(in oklab, $color-emphasis 85%, black);
+    }
+  }
+}
+
+// With the sidebar, the strip spans the sidebar, where the stacks are (see TQFStack.scss), so that the button is centered over it.
+// The strip and not the button carries the offset, as its ch units are those of the text (a button has a font of its own).
+@container structured-content-container not (max-width: #{$breakpoint-inline-tqfs}) {
+  .emphasis-pill {
+    margin-inline-start: calc($max-width + $tqf-sidebar-gap);
+    width: $tqf-sidebar-width;
+  }
+}
