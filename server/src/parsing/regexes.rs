@@ -61,7 +61,7 @@ pub static FIND_LATEX_AND_CITATIONS: LazyLock<Regex> = LazyLock::new(
 /// otherwise does not read the line as a keyword).
 pub static FIND_TQF: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(
-        r"(?m)^#\+(?<severity>do|ques|fix)(?:\[(?<id>[^\]\s]+)\])?:(?<content>.*)",
+        r"(?m)^#\+(?<severity>do|ques|fix|aside|answer)(?:\[(?<id>[^\]\s]+)\])?:(?<content>.*)",
     )
     .unwrap()
 });

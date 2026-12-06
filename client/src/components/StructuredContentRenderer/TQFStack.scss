@@ -2,15 +2,24 @@
 //
 // Every run of consecutive TQFs sits in one stack, with the cards in its track.
 // The stack sits in the sidebar next to where it would be in the flow, or inline if there is no room for the sidebar.
-// A closed stack shows a strip of each card: each card except the last is cut to its padding and border, and the next one is pulled up over it.
+// A closed stack shows a strip of each card, narrower for answers and asides: each card except the last is cut to its padding and border, and the next one is pulled up over it.
 // In an open stack (`data-open`), the cards fan out, each collapsed to its first line, and only the current card (`data-tqf-current`) opens in full.
+// A run of consecutive asides stays a small closed stack of its own until TQFStackScroll.ts marks it as the run of the current card (`data-tqf-run`).
 // None of this applies on the OnAsset page, which has no container.
 
 // The visible strip of each card while the stack is closed.
 $tqf-stagger: 0.5rem;
 
+// The narrower strips of answers and asides, so that a closed stack shows at a glance which cards are open work (fix, ques, do).
+// Asides, by far the most frequent, get the thinnest strip, so that many of them do not make the stack tall.
+$tqf-answer-stagger: 0.3rem;
+$tqf-aside-stagger: 0.15rem;
+
 // The gap between the cards while the stack is open.
 $tqf-fan-gap: 0.25rem;
+
+// The strip of an aside in a folded run of an open stack, a little wider than in a closed stack, so that the run is easy to point at.
+$tqf-open-aside-strip: 0.35rem;
 
 // The duration of fanning out and collapsing.
 $tqf-duration: 0.3s;
@@ -31,11 +40,12 @@ $tqf-min-height: calc(2 * 0.9rem + 2px);
       transition-duration: $tqf-duration;
     }
 
-    // This collapses a TQF to its first line, except for the current card of an open stack.
+    // This collapses a TQF to its first line, except for the current card of an open stack, unless that is an aside in a folded run.
     // Padding and borders go as well, as a block inside a TQF has padding.
     &:where(
-        :has(> .structured-content__paragraph:first-child):not(
-          [data-tqf-current]
+        :has(> .structured-content__paragraph:first-child):is(
+          :not([data-tqf-current]),
+          .structured-content__tqf--aside:not([data-tqf-run])
         )
       )
       > :not(:first-child, .structured-content__tqf-dismiss) {
@@ -67,10 +77,15 @@ $tqf-min-height: calc(2 * 0.9rem + 2px);
     }
   }
 
-  // In a closed stack, only the stack's ring shows the pulse of a card that is covered by the next one.
+  // In a closed stack and in a folded run of asides, only the stack's ring shows the pulse of a card that is covered by the next one.
   .structured-content__tqf-stack:not([data-open])
     > .structured-content__tqf-track
-    > .structured-content__tqf--pulse:not(:last-child) {
+    > .structured-content__tqf--pulse:not(:last-child),
+  .structured-content__tqf-stack[data-open]
+    > .structured-content__tqf-track
+    > .structured-content__tqf--pulse.structured-content__tqf--aside:not(
+      [data-tqf-run]
+    ):has(+ .structured-content__tqf--aside) {
     outline: none;
   }
 
@@ -120,13 +135,29 @@ $tqf-min-height: calc(2 * 0.9rem + 2px);
             margin-block-start: $tqf-fan-gap;
           }
 
+          // A run of consecutive asides stays a small closed stack of its own until it is marked as the run of the current card (`data-tqf-run`, see TQFStackScroll.ts), so that many asides do not crowd out the other cards.
+          // Its last aside shows its first line and the others are strips above it, so that the run reads as a stack of asides and not as part of the card before it.
+          &.structured-content__tqf--aside:not([data-tqf-run]) {
+            &:has(+ .structured-content__tqf--aside) {
+              height: 0;
+            }
+
+            + .structured-content__tqf--aside {
+              margin-block-start: calc(
+                #{$tqf-open-aside-strip} - #{$tqf-min-height}
+              );
+            }
+          }
+
           // Inside an open stack, cards fold at a fixed rate, so that a tall card folds more slowly. TQFStackScroll.ts sets the duration per card.
           > :not(:first-child) {
             transition-duration: var(--tqf-fold);
             transition-delay: 0s;
           }
 
-          &[data-tqf-current]
+          &[data-tqf-current]:not(
+              .structured-content__tqf--aside:not([data-tqf-run])
+            )
             > :not(:first-child, .structured-content__tqf-dismiss) {
             margin-block: 0.25rem;
           }
@@ -154,6 +185,18 @@ $tqf-min-height: calc(2 * 0.9rem + 2px);
         margin-block-start: calc(#{$tqf-stagger} - #{$tqf-min-height});
       }
 
+      // The strip between two cards is the wider of the strips of their kinds: open work next to anything keeps $tqf-stagger, an answer next to an answer or aside gets $tqf-answer-stagger, and only two asides get $tqf-aside-stagger.
+      // The strip is what the next card leaves of the card before it, so the rules set the next card's margin.
+      &:is(.structured-content__tqf--answer, .structured-content__tqf--aside)
+        + .structured-content__tqf--answer,
+      &.structured-content__tqf--answer + .structured-content__tqf--aside {
+        margin-block-start: calc(#{$tqf-answer-stagger} - #{$tqf-min-height});
+      }
+
+      &.structured-content__tqf--aside + .structured-content__tqf--aside {
+        margin-block-start: calc(#{$tqf-aside-stagger} - #{$tqf-min-height});
+      }
+
       &:not(:last-child) {
         height: 0;
       }
@@ -162,12 +205,12 @@ $tqf-min-height: calc(2 * 0.9rem + 2px);
         transition-delay: $tqf-return-delay;
       }
 
-      // Cards far from the current one (see VISIBLE_ABOVE and VISIBLE_BELOW in TQFStackScroll.ts) keep their space but are not shown, so the stack does not cover the page.
+      // Entries far from the current card (see VISIBLE_ABOVE and VISIBLE_BELOW in TQFStackScroll.ts) keep their space but are not shown, so the stack does not cover the page.
       &[data-tqf-hidden] {
         visibility: hidden;
       }
 
-      // The first hidden card on each side shows a pill with the number of hidden cards next to the visible ones: above them at its bottom, below them at its top.
+      // The first hidden card on each side shows a pill with the number of hidden entries next to the visible ones: above them at its bottom, below them at its top.
       &[data-tqf-more-above]::after,
       &[data-tqf-more-below]::after {
         visibility: visible;

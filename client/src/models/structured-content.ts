@@ -6,7 +6,7 @@
 
 export type ProgressState = "Proposed" | "Started" | "Completed" | "Paused";
 
-export type TQFFlavor = "Question" | "Fix" | "Todo";
+export type TQFFlavor = "Question" | "Fix" | "Todo" | "Aside" | "Answer";
 
 export type BlockFlavor =
   | "Theorem"

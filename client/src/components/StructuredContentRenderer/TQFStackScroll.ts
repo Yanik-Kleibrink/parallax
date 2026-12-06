@@ -8,7 +8,8 @@
  * The wheel (or a swipe) over the cards scrolls them under the cursor, eased like smooth scrolling.
  * It stops when the top of the first card or the bottom of the last one (almost) reaches the cursor.
  * One frame moves the cards by at most MAX_STEP, which is less than any card, so that no card is skipped.
- * Only the cards near the current one stay visible (VISIBLE_ABOVE, VISIBLE_BELOW), with a count of the hidden ones on each side.
+ * A run of consecutive asides stays a small closed stack of its own unless the current card is in it: pointing at the run makes one of its asides current, and the run fans out once the current card has been in it for RUN_DELAY, so that moving past it does not open it.
+ * Only the entries near the current card stay visible (VISIBLE_ABOVE, VISIBLE_BELOW), with a count of the hidden ones on each side, where a folded run of asides is one entry.
  * Over the cards the page never scrolls. Elsewhere, also over the empty part of an open stack that its cards moved away from, it scrolls as usual.
  *
  * With a mouse, the stack closes once the mouse leaves it, unless the focus is inside (after a click or tabbing).
@@ -23,16 +24,21 @@
 import { useEffect, type RefObject } from "react";
 
 /**
- * The number of cards above the current one that stay visible.
+ * The number of entries (cards, or folded runs of asides) above the current card that stay visible.
  *
  * The others are hidden (keeping their space), so that an open stack does not cover the page.
  */
 const VISIBLE_ABOVE = 3;
 
 /**
- * The number of cards below the current one that stay visible.
+ * The number of entries below the current card that stay visible.
  */
 const VISIBLE_BELOW = 5;
+
+/**
+ * The time (ms) that the current card has to stay in a folded run of asides before the run fans out.
+ */
+const RUN_DELAY = 250;
 
 /**
  * The time (ms) that fanning out and collapsing take ($tqf-duration in TQFStack.scss).
@@ -99,6 +105,15 @@ function wheelDelta(event: WheelEvent): number {
   const scale =
     event.deltaMode === 1 ? 16 : event.deltaMode === 2 ? window.innerHeight : 1;
   return event.deltaY * scale;
+}
+
+/**
+ * Check whether a card is an aside.
+ * @param card The card.
+ * @returns Whether it is an aside.
+ */
+function isAside(card: HTMLElement): boolean {
+  return card.classList.contains("structured-content__tqf--aside");
 }
 
 /**
@@ -198,6 +213,18 @@ class TQFStackScroller {
   landTimer = 0;
 
   /**
+   * The timer that fans out the run of asides of the current card after RUN_DELAY.
+   */
+  runTimer = 0;
+
+  /**
+   * Whether the run of asides of the current card has fanned out.
+   *
+   * It is kept here and not read from the cards, as a live edit replaces cards (TQFs are keyed by their content).
+   */
+  runOpen = false;
+
+  /**
    * The vertical position of the last touch, or null if there is no single touch.
    */
   touchY: number | null = null;
@@ -294,6 +321,7 @@ class TQFStackScroller {
       performance.now() +
       Math.max(this.fold(current, true), DURATION + SETTLE_MARGIN);
     current.setAttribute("data-tqf-current", "");
+    this.enter(cards, -1, cards.indexOf(current));
     this.hideFar(cards);
     this.stack.setAttribute("data-open", "");
     document.addEventListener("pointerdown", this.onDocumentPointerDown);
@@ -306,10 +334,13 @@ class TQFStackScroller {
   close() {
     if (!this.isOpen) return;
     this.isOpen = false;
+    window.clearTimeout(this.runTimer);
+    this.runOpen = false;
     cancelAnimationFrame(this.frame);
     this.frame = 0;
     for (const card of this.cards()) {
       card.removeAttribute("data-tqf-current");
+      card.removeAttribute("data-tqf-run");
       card.style.removeProperty("--tqf-fold");
     }
     this.current = null;
@@ -361,22 +392,97 @@ class TQFStackScroller {
   }
 
   /**
-   * Hide the cards that are far from the current one and set the pills that count them.
+   * Follow the current card into another run of asides: the run it leaves folds, and the one it enters fans out after RUN_DELAY (openRun).
+   *
+   * Moving within a run, live edits, and other changes of the stack do not restart the wait.
+   * @param cards The cards of the stack.
+   * @param from The index of the card that was current, or -1 when the stack opens.
+   * @param to The index of the new current card.
+   */
+  enter(cards: HTMLElement[], from: number, to: number) {
+    if (
+      from >= 0 &&
+      cards.slice(Math.min(from, to), Math.max(from, to) + 1).every(isAside)
+    ) {
+      return;
+    }
+    window.clearTimeout(this.runTimer);
+    this.runOpen = false;
+    if (isAside(cards[to])) {
+      this.runTimer = window.setTimeout(this.openRun, RUN_DELAY);
+    }
+  }
+
+  /**
+   * Fan out the run of asides of the current card once it has been current for RUN_DELAY, and follow the layout while the run opens.
+   *
+   * A run that folds needs no extra time, as it folds when another card becomes current, which follows the layout already.
+   */
+  openRun = () => {
+    if (!this.isOpen) return;
+    this.runOpen = true;
+    this.hideFar(this.cards());
+    this.settleUntil = Math.max(
+      this.settleUntil,
+      performance.now() + DURATION + SETTLE_MARGIN
+    );
+    this.animate();
+  };
+
+  /**
+   * Mark the run of consecutive asides that holds the current card (`data-tqf-run`) once it has fanned out (runOpen), or at once if the stack consists of it, so that it fans out while the other asides stay folded (see TQFStack.scss).
+   * @param cards The cards of the stack.
+   */
+  markRun(cards: HTMLElement[]) {
+    // While the current card is gone (e.g. replaced by a live edit), the marks stay until the next frame finds its successor (see step).
+    const index = this.current ? cards.indexOf(this.current) : -1;
+    if (index < 0) return;
+    let first = index;
+    let last = index;
+    const open =
+      isAside(cards[index]) && (this.runOpen || cards.every(isAside));
+    if (open) {
+      while (first > 0 && isAside(cards[first - 1])) first--;
+      while (last < cards.length - 1 && isAside(cards[last + 1])) last++;
+    }
+    cards.forEach((card, j) =>
+      card.toggleAttribute("data-tqf-run", open && j >= first && j <= last)
+    );
+  }
+
+  /**
+   * Hide the entries that are far from the current card and set the pills that count them.
+   *
+   * An entry is a card, or a folded run of asides, which shows or hides as a whole. The run of the current card is marked first (see markRun), as it decides the entries.
    * @param cards The cards of the stack.
    */
   hideFar(cards: HTMLElement[]) {
+    if (cards.length === 0) return;
+    this.markRun(cards);
+    const folded = (card: HTMLElement) =>
+      isAside(card) && !card.hasAttribute("data-tqf-run");
+    const entries: { first: number; last: number }[] = [];
+    cards.forEach((card, j) => {
+      const previous = entries.at(-1);
+      if (previous && folded(card) && folded(cards[previous.last])) {
+        previous.last = j;
+      } else entries.push({ first: j, last: j });
+    });
     const index = this.current ? cards.indexOf(this.current) : 0;
-    const first = index - VISIBLE_ABOVE;
-    const last = index + VISIBLE_BELOW;
+    const current = entries.findIndex((entry) => entry.last >= index);
+    const above = Math.max(current - VISIBLE_ABOVE, 0);
+    const below = Math.min(current + VISIBLE_BELOW, entries.length - 1);
+    const first = entries[above].first;
+    const last = entries[below].last;
     cards.forEach((card, j) => {
       card.toggleAttribute("data-tqf-hidden", j < first || j > last);
       if (j === first - 1) {
-        card.setAttribute("data-tqf-more-above", `↑ ${first} more`);
+        card.setAttribute("data-tqf-more-above", `↑ ${above} more`);
       } else card.removeAttribute("data-tqf-more-above");
       if (j === last + 1) {
         card.setAttribute(
           "data-tqf-more-below",
-          `↓ ${cards.length - 1 - last} more`
+          `↓ ${entries.length - 1 - below} more`
         );
       } else card.removeAttribute("data-tqf-more-below");
     });
@@ -472,6 +578,7 @@ class TQFStackScroller {
       );
       cards[index].removeAttribute("data-tqf-current");
       next.setAttribute("data-tqf-current", "");
+      this.enter(cards, index, under);
       this.current = next;
       this.index = under;
       this.anchor = shift + tops[under];

@@ -684,13 +684,17 @@ impl HTMLExportConfiguration {
                             .flat_map(|c| self.convert_node(&c))
                             .collect::<Vec<_>>();
 
-                        if ["ques", "todo", "fix"].contains(
-                            &flavor_str.to_lowercase().as_str(),
-                        ) {
+                        if ["ques", "todo", "fix", "aside", "answer"]
+                            .contains(
+                                &flavor_str.to_lowercase().as_str(),
+                            )
+                        {
                             let flavor = match flavor_str.as_str() {
                                 "ques" => TQFFlavor::Question,
                                 "todo" => TQFFlavor::Todo,
                                 "fix" => TQFFlavor::Fix,
+                                "aside" => TQFFlavor::Aside,
+                                "answer" => TQFFlavor::Answer,
                                 _ => {
                                     // This should not happen due to
                                     // the previous check.
@@ -926,7 +930,8 @@ impl HTMLExportConfiguration {
                             _ => {}
                         };
 
-                        // Todo, Fix, Question
+                        // Work items (TQFs): do, ques, fix, aside,
+                        // answer
                         match FIND_TQF
                             .captures_iter(&keyword_line)
                             .next()
@@ -955,6 +960,8 @@ impl HTMLExportConfiguration {
                                     "ques" => TQFFlavor::Question,
                                     "fix" => TQFFlavor::Fix,
                                     "do" => TQFFlavor::Todo,
+                                    "aside" => TQFFlavor::Aside,
+                                    "answer" => TQFFlavor::Answer,
                                     _ => {
                                         warn!(
                                             severity_str,
@@ -1424,6 +1431,34 @@ This is a question block.
                 )],
             }],
             id: Some("q1".to_string()),
+        }]
+    );
+
+    assert_org_parse!(
+        test_parse_block_tqf_aside,
+        r#"#+begin_aside :id s1
+An aside.
+#+end_aside"#,
+        vec![StructuredContent::TQF {
+            flavor: TQFFlavor::Aside,
+            content: vec![StructuredContent::Paragraph {
+                content: vec![StructuredContent::Text(
+                    "An aside.\n".to_string()
+                )],
+            }],
+            id: Some("s1".to_string()),
+        }]
+    );
+
+    assert_org_parse!(
+        test_parse_tqf_answer_line,
+        "#+answer[a1]: An answer.",
+        vec![StructuredContent::TQF {
+            flavor: TQFFlavor::Answer,
+            content: vec![StructuredContent::Text(
+                " An answer.".to_string()
+            )],
+            id: Some("a1".to_string()),
         }]
     );
 

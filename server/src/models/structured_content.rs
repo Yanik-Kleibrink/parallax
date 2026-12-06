@@ -212,4 +212,6 @@ pub enum TQFFlavor {
     Question,
     Fix,
     Todo,
+    Aside,
+    Answer,
 }
