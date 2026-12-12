@@ -20,3 +20,18 @@ content can be printed nicely.
 .structured-content__tqf {
   margin: 1rem 0 2rem;
 }
+
+// Asides and answers are not a critical part of the content.
+// Hence they are hidden in the on asset page.
+.structured-content__tqf--aside,
+.structured-content__tqf--answer,
+.structured-content__tqf-stack:not(
+  :has(
+    .structured-content__tqf:not(
+      .structured-content__tqf--aside,
+      .structured-content__tqf--answer
+    )
+  )
+) {
+  display: none;
+}
