@@ -4,11 +4,13 @@ content can be printed nicely.
 */
 
 #root {
-  overflow-y: unset;
+  height: auto;
+  overflow-y: visible;
 }
 
 .node-content-wrapper {
   height: auto;
+  overflow-y: visible;
 }
 
 // No container queries: TQFs stay inline (below) with their full content,
