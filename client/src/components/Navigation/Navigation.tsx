@@ -39,6 +39,7 @@ export function GraphController({
   searchQuery,
   sigma,
   focusNode,
+  highlightNode,
   temporaryDefaultNode,
   setFocusNode,
   setTemporaryDefaultNode,
@@ -47,6 +48,7 @@ export function GraphController({
   searchQuery?: string;
   sigma: Sigma<NodeAttributes, EdgeAttributes, GraphAttributes> | null;
   focusNode: string | null;
+  highlightNode: string | null;
   temporaryDefaultNode: string | null;
   setFocusNode: (node: string | null) => void;
   setTemporaryDefaultNode: (node: string | null) => void;
@@ -76,7 +78,7 @@ export function GraphController({
 
       let parentsFocusNode = new Map<string, ItemFlavor>();
       let childrenFocusNode = new Map<string, ItemFlavor>();
-      if (focusNode) {
+      if (focusNode && graph.hasNode(focusNode)) {
         parentsFocusNode = getNonConstituentParents(graph, focusNode);
         childrenFocusNode = getNonConstituentChildren(graph, focusNode);
       }
@@ -107,6 +109,7 @@ export function GraphController({
     setSettings({
       nodeReducer: (node: string, data: Partial<NodeDisplayData>) => {
         const res: Partial<NodeDisplayData> = { ...data };
+        if (node === highlightNode) res.highlighted = true;
 
         if (checkNodeNonEmphasis(node)) {
           res.color = adjustStateColor(data.color!, true);
@@ -146,6 +149,7 @@ export function GraphController({
     childrenFocusNode,
     parentsFocusNode,
     focusNode,
+    highlightNode,
     defaultNode,
     searchQuery,
     setSettings,
@@ -224,15 +228,19 @@ const NodePictogramProgram = createNodeImageProgram<
  *   @param defaultNode the node whose parents and children are emphasized when no other node is focused or hovered.
  *   @param searchQuery a search string with the nodes satisfying the resulting search being emphasized. It should
  *                      never be set at the same time as defaultNode.
+ *   @param highlightNode a node that is highlighted and emphasized with its parents and children, before any focused or
+ *                        hovered node and without its preview, as the list of child items already shows it.
  *   @param setPreviewActive a callback used to inform parents when the preview window is open.
  */
 export function Navigation({
   defaultNode,
   searchQuery,
+  highlightNode,
   setPreviewActive,
 }: {
   defaultNode: string | null;
   searchQuery?: string;
+  highlightNode?: string | null;
   setPreviewActive?: (active: boolean) => void;
 }) {
   const [focusNode, setFocusNode] = useState<string | null>();
@@ -276,7 +284,8 @@ export function Navigation({
           defaultNode={defaultNode}
           searchQuery={searchQuery}
           sigma={sigma}
-          focusNode={focusNode ?? null}
+          focusNode={highlightNode ?? focusNode ?? null}
+          highlightNode={highlightNode ?? null}
           temporaryDefaultNode={temporaryDefaultNode}
           setFocusNode={setFocusNode}
           setTemporaryDefaultNode={setTemporaryDefaultNode}

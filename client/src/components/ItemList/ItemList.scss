@@ -1,0 +1,311 @@
+.item-list {
+  position: absolute;
+  inset-inline: 0;
+  bottom: 0;
+  // The rest stays free for the base information at the top (see Sidebar.scss).
+  height: min(var(--height), 100% - 8.5rem);
+  z-index: 21;
+
+  display: flex;
+  flex-direction: column;
+
+  padding-inline: 0.7rem;
+
+  background-color: white;
+  border-block-start: 1px solid $color-border;
+  border-radius: $default-padding $default-padding 0 0;
+  box-shadow: 0 -8px 24px rgba(0, 0, 0, 0.07);
+
+  animation: item-list-slide-in 0.22s ease-out;
+
+  &--closing {
+    animation: item-list-slide-out 0.18s ease-in forwards;
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    animation-duration: 1ms;
+  }
+
+  &__open {
+    position: absolute;
+    bottom: 1rem;
+    left: 1rem;
+    z-index: 2;
+
+    color: $color-text-primary;
+  }
+
+  &__handle {
+    flex-shrink: 0;
+    height: 1.1rem;
+
+    display: flex;
+    justify-content: center;
+    align-items: center;
+
+    cursor: ns-resize;
+    touch-action: none;
+
+    &::before {
+      content: "";
+      width: 2.4rem;
+      height: 4px;
+      border-radius: 2px;
+      background: rgba(0, 0, 0, 0.18);
+    }
+  }
+
+  &__header {
+    flex-shrink: 0;
+
+    display: flex;
+    align-items: center;
+    gap: 0.55rem;
+
+    padding-block-end: 0.45rem;
+  }
+
+  &__filter {
+    flex: 1;
+    min-width: 0;
+    height: 2.3rem;
+
+    display: flex;
+    align-items: center;
+    gap: 0.55rem;
+
+    padding-inline: 0.8rem;
+
+    color: $color-text-muted;
+    background: rgba(0, 0, 0, 0.05);
+    border-radius: 0.75rem;
+
+    cursor: text;
+
+    &:focus-within {
+      background: white;
+      box-shadow: inset 0 0 0 1.5px var(--accent);
+    }
+
+    svg {
+      flex-shrink: 0;
+    }
+
+    input {
+      all: unset;
+
+      flex: 1;
+      min-width: 0;
+
+      font-size: 0.9rem;
+      color: $color-text-primary;
+      caret-color: var(--accent);
+
+      &::placeholder {
+        color: $color-text-muted;
+        opacity: 1;
+      }
+    }
+
+    button {
+      all: unset;
+
+      display: flex;
+      font-size: 0.75rem;
+      cursor: pointer;
+
+      &:hover,
+      &:focus-visible {
+        color: $color-text-primary;
+      }
+    }
+
+    &__count {
+      font-size: 0.8rem;
+      white-space: nowrap;
+    }
+  }
+
+  &__close {
+    flex-shrink: 0;
+    width: 2.3rem;
+    height: 2.3rem;
+
+    display: flex;
+    justify-content: center;
+    align-items: center;
+
+    color: $color-text-primary;
+    background: rgba(0, 0, 0, 0.05);
+    border: none;
+    border-radius: 50%;
+
+    cursor: pointer;
+
+    &:hover {
+      background: rgba(0, 0, 0, 0.1);
+    }
+  }
+
+  &__list {
+    flex: 1;
+    min-height: 0;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+
+    padding-block-end: 2rem;
+
+    font-size: 0.875rem;
+    line-height: 1.35;
+
+    // The list fades out at the bottom, where it goes on.
+    mask-image: linear-gradient(
+      to bottom,
+      black calc(100% - 2rem),
+      transparent
+    );
+  }
+
+  &__tag {
+    all: unset;
+    box-sizing: border-box;
+
+    width: 100%;
+
+    display: flex;
+    align-items: baseline;
+    gap: 0.4rem;
+
+    padding: 0.3rem 0.5rem 0.25rem 0.3rem;
+
+    font-weight: 650;
+    color: $color-text-secondary;
+    border-radius: 8px;
+
+    &:not(:disabled) {
+      cursor: pointer;
+
+      &:hover,
+      &:focus-visible {
+        background: rgba(0, 0, 0, 0.05);
+      }
+    }
+
+    &__caret {
+      flex-shrink: 0;
+      width: 0.55rem;
+      height: 0.55rem;
+      transition: transform 0.15s ease;
+
+      &--folded {
+        transform: rotate(-90deg);
+      }
+    }
+
+    &__title {
+      flex: 1;
+      min-width: 0;
+    }
+
+    &__count {
+      font-size: 0.8rem;
+      font-weight: 500;
+      color: $color-text-muted;
+    }
+  }
+
+  &__children {
+    margin-inline-start: 0.55rem;
+    padding-inline-start: 0.35rem;
+    border-inline-start: 1px solid $color-border;
+  }
+
+  &__entry {
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+
+    padding: 0.12rem 0.5rem;
+
+    color: $color-text-primary;
+    border-radius: 8px;
+
+    &:hover,
+    &:focus {
+      color: $color-text-primary;
+      text-decoration: none;
+      background: rgba(0, 0, 0, 0.05);
+    }
+
+    &--selected,
+    &--selected:hover,
+    &--selected:focus {
+      background: color-mix(in oklab, white 86%, var(--accent));
+    }
+
+    &__icon {
+      flex-shrink: 0;
+      width: 1.7rem;
+      height: 1.7rem;
+    }
+
+    &__title {
+      flex: 1;
+      min-width: 0;
+
+      overflow: hidden;
+      white-space: nowrap;
+      text-overflow: ellipsis;
+    }
+
+    &__names {
+      flex-shrink: 0;
+      max-width: 45%;
+
+      overflow: hidden;
+      white-space: nowrap;
+      text-overflow: ellipsis;
+
+      font-size: 0.75rem;
+      color: $color-text-muted;
+    }
+
+    &__date {
+      flex-shrink: 0;
+      margin-inline-start: -0.25rem;
+
+      font-size: 0.75rem;
+      color: $color-text-muted;
+    }
+  }
+
+  // Titles are paragraphs, but here they are part of a line.
+  &__entry__title p,
+  &__tag__title p {
+    display: inline;
+    margin: 0;
+  }
+
+  // Text sets its own wrapping, which would break the titles into several lines.
+  &__entry__title * {
+    white-space: nowrap;
+  }
+
+  &__none {
+    margin: 1rem 0;
+    text-align: center;
+    color: $color-text-muted;
+  }
+}
+
+@keyframes item-list-slide-in {
+  from {
+    transform: translateY(100%);
+  }
+}
+
+@keyframes item-list-slide-out {
+  to {
+    transform: translateY(100%);
+  }
+}

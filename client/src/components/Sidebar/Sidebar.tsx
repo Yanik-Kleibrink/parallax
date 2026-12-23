@@ -1,4 +1,4 @@
-import { Navigation, BaseInformation } from "@/components";
+import { Navigation, BaseInformation, ItemList } from "@/components";
 import { BaseManagerContext } from "@/providers";
 
 import {
@@ -16,20 +16,27 @@ import "./Sidebar.scss";
  * The sidebar (or topbar on mobile) component that contains the navigation as well as the base selector.
  *
  * The base selector should be overlaid on top of the navigation.
+ * @param openPreview The function that opens a child item of the default node in a preview. Without it, the list of child items is not offered.
+ * @param covered Whether a preview covers the page, so that the sidebar's keyboard shortcut is off.
  */
 export function Sidebar({
   defaultNode,
   minimized,
   setMinimized,
   layout,
+  openPreview,
+  covered,
 }: {
   defaultNode: string | null;
   minimized: boolean;
   setMinimized: (minimized: boolean) => void;
   layout: "vertical" | "horizontal";
+  openPreview?: (nodeID: string) => void;
+  covered?: boolean;
 }) {
   const [previewActive, setPreviewActive] = useState<boolean>(false);
   const [searchQuery, setSearchQuery] = useState<string>("");
+  const [highlightNode, setHighlightNode] = useState<string | null>(null);
 
   const navigate = useNavigate();
   const baseManager = useContext(BaseManagerContext);
@@ -57,6 +64,7 @@ export function Sidebar({
       <Navigation
         defaultNode={defaultNode}
         searchQuery={searchQuery}
+        highlightNode={highlightNode}
         setPreviewActive={setPreviewActive}
       />
       {!defaultNode && !previewActive && (
@@ -74,6 +82,18 @@ export function Sidebar({
             </button>
           )}
         </div>
+      )}
+
+      {defaultNode && openPreview && (
+        <ItemList
+          nodeID={defaultNode}
+          minimized={minimized}
+          setMinimized={setMinimized}
+          showButton={!previewActive}
+          shortcut={!covered}
+          openPreview={openPreview}
+          setHighlight={setHighlightNode}
+        />
       )}
 
       {/* Don't show the buttons on the entry page where there is no default node. */}

@@ -11,7 +11,8 @@
     bottom: 1rem;
     right: 50%;
     transform: translateX(50%);
-    z-index: 1;
+    // Above the list of child items (see ItemList.scss). It must not move up with the list, as it would then open under the pointer, which would leave the node.
+    z-index: 22;
 
     background-color: white;
 

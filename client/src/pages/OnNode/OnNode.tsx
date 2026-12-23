@@ -129,6 +129,8 @@ export default function OnNode() {
               setNavigationState(minimized ? "Minimized" : "Open")
             }
             layout={layout}
+            openPreview={setModalNode}
+            covered={modalNode !== null}
           />
         </div>
       )}

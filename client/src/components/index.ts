@@ -2,6 +2,7 @@ export * from "./Navigation";
 export * from "./NodePreview";
 export * from "./StructuredContentRenderer";
 export * from "./StructuredSectionRenderer";
+export * from "./ItemList";
 export * from "./Sidebar";
 export * from "./NodeContent";
 export * from "./NodeDetails";
