@@ -508,3 +508,34 @@ h6 {
     outline-color: transparent;
   }
 }
+
+// The browser skips style, layout, and paint of the paragraphs, blocks, and TQFs far from the visible part of the page.
+// Otherwise every live edit lays out the whole page again, which freezes a long page (thousands of formulas) for seconds.
+// A skipped element has its last known height, or the estimate below before it is first shown, and scroll anchoring (NodeContent.scss) keeps the page in place when the real height replaces it.
+// Skipping also makes an element clip and position what is inside it, so an element with a stack in it is left out, as the stack sits in the sidebar outside of it (TQFStack.scss).
+// Blocks and TQFs are only skipped as a whole: a paragraph skipped inside them would get its height a frame later and move the page while scrolling, and TQFStackScroll.ts measures the folded details of a TQF.
+// Printing needs the whole page.
+@media screen {
+  .structured-content__paragraph:not(.structured-content__block *),
+  .structured-content__block {
+    &:not(.structured-content__tqf *, :has(.structured-content__tqf-stack)) {
+      content-visibility: auto;
+      // Room for the parts of glyphs and wide formulas that stick out of their line.
+      overflow-clip-margin: 2rem;
+    }
+  }
+
+  .structured-content__paragraph {
+    contain-intrinsic-block-size: auto 4rem;
+  }
+
+  .structured-content__block {
+    contain-intrinsic-block-size: auto 16rem;
+  }
+
+  // Most TQFs are folded to their first line.
+  .structured-content__tqf {
+    content-visibility: auto;
+    contain-intrinsic-block-size: auto 1.5rem;
+  }
+}
