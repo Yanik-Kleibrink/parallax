@@ -14,9 +14,9 @@ interface StructuredSectionRendererContext {
   /**
    * The action to undertake when a link is clicked.
    *
-   * This might involve opening the contents section.
+   * This might involve opening the contents section. It gets the path of the section (see sectionPath in NodeContent).
    */
-  openLink?: (key: string) => void;
+  openLink?: (path: string) => void;
 
   /**
    * The path of the section that the user reads, whose entry is highlighted (see sectionPath in NodeContent).
@@ -88,7 +88,7 @@ function SectionEntry({
         Instead a custom scroll function in NodeContent will trigger.
           */}
       <a
-        onClick={() => context.openLink?.(section.key)}
+        onClick={() => context.openLink?.(path)}
         className={[
           "structured-section__section__anchor",
           current && "structured-section__section__anchor--current",

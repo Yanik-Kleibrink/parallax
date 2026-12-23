@@ -481,11 +481,12 @@ export function NodeView({
       >
         <NodeDetails
           nodeID={nodeID}
-          openLink={(key) => {
+          openLink={(path) => {
             setUserInteracted(true);
 
             // Navigate is not used here as the custom scroll function in NodeContent will handle the scrolling to the section.
-            setHash?.(`node-${key}`);
+            // The path and not only the key, as sections with the same title have the same key.
+            setHash?.(`node-${path}`);
             setNodeViewContext((prevContext) => {
               const next = prevContext.clone();
               next.openWindow("NodeContent");

@@ -32,7 +32,7 @@ export function NodeDetails({
 }: {
   nodeID: string;
   collapsed?: boolean;
-  openLink?: (key: string) => void;
+  openLink?: (path: string) => void;
   currentSection?: string;
 }) {
   const baseManager = useContext(BaseManagerContext);

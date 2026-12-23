@@ -66,6 +66,39 @@ function sectionPath(headline: Element): string {
 }
 
 /**
+ * Get the id of the element that a scroll target points to.
+ *
+ * A target is the id of an element or, from the table of contents, node-<path> with the path of a section (sectionPath), which starts with a slash.
+ * @param target The scroll target.
+ * @returns The target itself, or the id of the section's headline.
+ */
+function targetID(target: string): string {
+  return target.startsWith("node-/")
+    ? `node-${target.slice(target.lastIndexOf("/") + 1)}`
+    : target;
+}
+
+/**
+ * Find the element that a scroll target points to (see targetID).
+ *
+ * Sections with the same title share the id of their headline, so a path selects the one at that place.
+ * @param container The scroller of the page.
+ * @param target The scroll target.
+ * @returns The element, or null if it has not rendered.
+ */
+function findTarget(
+  container: HTMLElement,
+  target: string
+): HTMLElement | null {
+  const elements = container.querySelectorAll<HTMLElement>(
+    `#${CSS.escape(targetID(target))}`
+  );
+  if (!target.startsWith("node-/")) return elements[0] ?? null;
+  const path = target.slice("node-".length);
+  return [...elements].find((element) => sectionPath(element) === path) ?? null;
+}
+
+/**
  * The keys that scroll the page. Pressing one of them hands scrolling to the user, while any other key (e.g. right Alt for dictation) does not.
  */
 const SCROLL_KEYS = new Set([
@@ -110,7 +143,7 @@ const SCROLL_KEYS = new Set([
  * Scroll anchoring itself is on (NodeContent.scss), since constituents keep their components across edits (blockKey in StructuredContentRenderer) and remounted ones start with their cached item.
  * Before that, a block that remounted rendered empty, the page shrank, and the scroll position fell, which anchoring cannot prevent, as the element it anchors to is gone.
  * @param nodeID The node whose content is shown.
- * @param hash The id of the headline to scroll to, if any.
+ * @param hash The id of the headline to scroll to, or its section's path (see targetID), if any.
  * @param setHash The function that clears the hash once the scroll has ended.
  * @param nodePreviewFunction The function that opens a preview of a referenced node.
  * @param onSectionChange The function that is called with the path (sectionPath) of the section that the user reads whenever it changes, and with undefined above the first section and on unmount.
@@ -169,7 +202,7 @@ export function NodeContent({
     settle.current = undefined;
     if (pendingHash.current === undefined) return;
     console.info(`Scroll target ${outcome}:`, pendingHash.current);
-    reportRef.current(pendingHash.current, outcome);
+    reportRef.current(targetID(pendingHash.current), outcome);
     pendingHash.current = undefined;
     setHashRef.current?.(undefined); // Clear the hash, so that a re-render does not scroll again.
   }, []);
@@ -179,9 +212,7 @@ export function NodeContent({
     if (!target) return;
 
     const container = scrollRef.current;
-    const element = container?.querySelector(
-      `#${CSS.escape(target)}`
-    ) as HTMLElement | null;
+    const element = container && findTarget(container, target);
     if (!container || !element) return; // The target has not rendered yet, so a later render retries (see SCROLL_TARGET_TIMEOUT).
     // The position of the target relative to the scroller (offsetTop would be relative to .node-content instead).
     const top = () =>
@@ -219,8 +250,8 @@ export function NodeContent({
     // A new target is reported, and so is the pending target that it replaces (not through finish, which would clear the new hash).
     if (hash !== pendingHash.current) {
       if (pendingHash.current !== undefined)
-        reportRef.current(pendingHash.current, "replaced");
-      if (hash !== undefined) reportRef.current(hash, "started");
+        reportRef.current(targetID(pendingHash.current), "replaced");
+      if (hash !== undefined) reportRef.current(targetID(hash), "started");
     }
     clearTimeout(settle.current);
     pendingHash.current = hash;
@@ -254,7 +285,7 @@ export function NodeContent({
       const target = pendingHash.current;
       if (
         target !== undefined &&
-        !scrollRef.current?.querySelector(`#${CSS.escape(target)}`)
+        !(scrollRef.current && findTarget(scrollRef.current, target))
       )
         finish("not-found");
     }, SCROLL_TARGET_TIMEOUT);
