@@ -240,174 +240,98 @@ for (const variant of variants) {
   await fs.writeFile(svgPath, svg, "utf8");
 }
 
+/**
+ * Read an icon of Bootstrap without its <svg> tag.
+ */
+async function readIcon(name: string): Promise<string> {
+  const icon = await fs.readFile(
+    `node_modules/bootstrap-icons/icons/${name}.svg`,
+    "utf8"
+  );
+  return icon
+    .replace(/<svg[^>]*>/i, "")
+    .replace(/<\/svg>/i, "")
+    .trim();
+}
+
+const compileReferences = Handlebars.compile(
+  await fs.readFile("scripts/references.svg.hbs", "utf8")
+);
+
+/**
+ * Write the icon of a reference: a hexagon with a symbol cut out and, for an article, three bars around it that show how far it has been read.
+ *
+ * The bars are apart from each other, so that they do not look like the ring of the round icons.
+ * @param name The name of the icon.
+ * @param icon The symbol, drawn on 16 x 16, or an empty string for none.
+ * @param levels The read and the desire state (0 to 3) of an article. A bar is filled up to the read state, outlined up to the desire state, and pale beyond.
+ */
+async function writeReference(
+  name: string,
+  icon: string,
+  levels?: { achieved: number; desired: number }
+) {
+  // Without the bars, there is room for a larger hexagon.
+  const radius = levels ? 37 : 43;
+  const scale = levels ? 2.8 : 3;
+  const svg = compileReferences({
+    id: id,
+    icon,
+    mask: icon ? `url(#iconMask_${id})` : "none",
+    iconTransform: `translate(${70 - 8 * scale} ${70 - 8 * scale}) scale(${scale})`,
+    points: [0, 60, 120, 180, 240, 300]
+      .map((angle) => (angle * Math.PI) / 180)
+      .map((angle) =>
+        [70 + radius * Math.cos(angle), 70 + radius * Math.sin(angle)]
+          .map((coordinate) => coordinate.toFixed(2))
+          .join(",")
+      )
+      .join(" "),
+    bars: levels
+      ? [0, 1, 2].map((level) => ({
+          angle: 120 * level,
+          achieved: level < levels.achieved,
+          desired: level < levels.desired,
+        }))
+      : [],
+  });
+  id = id + 1;
+
+  await fs.writeFile(`src/assets/${name}.svg`, svg, "utf8");
+}
+
 const variantsReferences = [
   {
     name: "paper",
-    iconName: "journal-text",
+    // Lines of text, as the journal icons of Bootstrap are too detailed for the size in lists.
+    icon: `<path d="M3.2 4.6h9.6M3.2 8h9.6M3.2 11.4h6" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/>`,
   },
   {
     name: "talk",
-    iconName: "chat-square-text",
+    icon: await readIcon("chat-square-text-fill"),
   },
   {
     name: "patent",
-    iconName: "file-earmark-text",
+    icon: await readIcon("file-earmark-text-fill"),
   },
 ];
 
-const svgStar = (
-  await fs.readFile(`node_modules/bootstrap-icons/icons/star-fill.svg`, "utf8")
-)
-  .replace(/<svg[^>]*>/i, "") // Remove opening <svg ...> tag
-  .replace(/<\/svg>/i, "") // Remove closing </svg> tag
-  .trim();
-const svgBox = (
-  await fs.readFile(`node_modules/bootstrap-icons/icons/square.svg`, "utf8")
-)
-  .replace(/<svg[^>]*>/i, "") // Remove opening <svg ...> tag
-  .replace(/<\/svg>/i, "") // Remove closing </svg> tag
-  .trim();
-const svgFillBox = (
-  await fs.readFile(
-    `node_modules/bootstrap-icons/icons/square-fill.svg`,
-    "utf8"
-  )
-)
-  .replace(/<svg[^>]*>/i, "") // Remove opening <svg ...> tag
-  .replace(/<\/svg>/i, "") // Remove closing </svg> tag
-  .trim();
-
-const templateReferences = await fs.readFile(
-  "scripts/references.svg.hbs",
-  "utf8"
-);
-
-const compileReferences = Handlebars.compile(templateReferences);
-
-function starConfiguration(desire: boolean, achieved: boolean) {
-  if (desire && achieved) {
-    return {
-      background: svgFillBox,
-      foreground: svgStar,
-      inverted: false,
-    };
-  }
-  if (desire && !achieved) {
-    return {
-      background: svgBox,
-      foreground: svgStar,
-      inverted: false,
-    };
-  }
-  if (!desire && achieved) {
-    return {
-      background: svgFillBox,
-      foreground: svgStar,
-      inverted: true,
-    };
-  }
-  return {
-    background: svgBox,
-    foreground: svgStar,
-    inverted: true,
-  };
-}
-
-for (const variant of variantsReferences) {
-  // Get icon
-  const icon = (
-    await fs.readFile(
-      `node_modules/bootstrap-icons/icons/${variant.iconName}.svg`,
-      "utf8"
-    )
-  )
-    .replace(/<svg[^>]*>/i, "") // Remove opening <svg ...> tag
-    .replace(/<\/svg>/i, "") // Remove closing </svg> tag
-    .trim();
-
-  const states = ["new", "one", "two", "three"];
-  states.forEach(async (desire_state, desire_index) => {
-    states.forEach(async (achieved_state, achieved_index) => {
-      const starStates = [
-        [desire_index >= 1, achieved_index >= 1],
-        [desire_index >= 2, achieved_index >= 2],
-        [desire_index >= 3, achieved_index >= 3],
-      ];
-
-      const presentStarsConfiguration = {
-        one: { present: false },
-        two: { present: false },
-        three: { present: false },
-      };
-      presentStarsConfiguration.two = starConfiguration(...starStates[0]);
-      presentStarsConfiguration.one = starConfiguration(...starStates[1]);
-      presentStarsConfiguration.three = starConfiguration(...starStates[2]);
-
-      const svg = compileReferences({
-        ...variant,
-        ...presentStarsConfiguration,
-        icon: icon,
-        iconPresent: icon.trim() !== "",
-        stars: true,
-        id: id,
+const states = ["new", "one", "two", "three"];
+for (const { name, icon } of variantsReferences) {
+  for (const [desired, desireState] of states.entries()) {
+    for (const [achieved, readState] of states.entries()) {
+      await writeReference(`${name}-${readState}-${desireState}`, icon, {
+        achieved,
+        desired,
       });
-      id = id + 1;
-
-      const svgPath = `src/assets/${variant.name}-${achieved_state}-${desire_state}.svg`;
-
-      await fs.writeFile(svgPath, svg, "utf8");
-    });
-  });
+    }
+  }
 }
 
-// Create the general reference icon
-let svg = compileReferences({
-  name: "reference",
-  icon: (
-    await fs.readFile(`node_modules/bootstrap-icons/icons/book.svg`, "utf8")
-  )
-    .replace(/<svg[^>]*>/i, "") // Remove opening <svg ...> tag
-    .replace(/<\/svg>/i, "") // Remove closing </svg> tag
-    .trim(),
-  iconPresent: true,
-  stars: false,
-  id: id,
-});
-id = id + 1;
-let svgPath = `src/assets/generalreference.svg`;
-await fs.writeFile(svgPath, svg, "utf8");
-
-// Create a discussion icon
-svg = compileReferences({
-  name: "discussion",
-  icon: (
-    await fs.readFile(
-      `node_modules/bootstrap-icons/icons/people-fill.svg`,
-      "utf8"
-    )
-  )
-    .replace(/<svg[^>]*>/i, "") // Remove opening <svg ...> tag
-    .replace(/<\/svg>/i, "") // Remove closing </svg> tag
-    .trim(),
-  iconPresent: true,
-  stars: false,
-  id: id,
-});
-id = id + 1;
-svgPath = `src/assets/discussion.svg`;
-await fs.writeFile(svgPath, svg, "utf8");
-
-// Create the generic reference icon
-svg = compileReferences({
-  name: "reference",
-  icon: "",
-  iconPresent: false,
-  stars: false,
-  id: id,
-});
-id = id + 1;
-svgPath = `src/assets/reference.svg`;
-await fs.writeFile(svgPath, svg, "utf8");
+await writeReference("generalreference", await readIcon("book-fill"));
+await writeReference("discussion", await readIcon("people-fill"));
+// The generic reference icon.
+await writeReference("reference", "");
 
 // Copy tag icon
 const tagIcon = await fs.readFile(
