@@ -416,7 +416,20 @@ const tagIcon = await fs.readFile(
 );
 await fs.writeFile(`src/assets/tag.svg`, tagIcon, "utf8");
 
+// These icons are shown at the size of text, where the detailed icons above are not legible.
 const miniIcons = [
+  {
+    name: "article",
+    iconName: "journal-text",
+  },
+  {
+    name: "generalreference",
+    iconName: "book",
+  },
+  {
+    name: "knowledge",
+    iconName: "book-fill",
+  },
   {
     name: "research",
     iconName: "flask",

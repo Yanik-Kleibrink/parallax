@@ -53,6 +53,23 @@ export function adjustStateColor(color: string, isInactive: boolean): string {
     .hex();
 }
 
+// Refined, cohesive palette (modern, professional tones with high contrast)
+const BASE_PALETTE: Record<MiniNodeFlavor, string> = {
+  Tag: "#6B7280", // Muted Slate (replaces flat #808080)
+  Unknown: "#6B7280", // Muted Slate
+  GeneralReference: "#374151", // Charcoal (replaces stark #000000)
+  Article: "#4B5563", // Slate Gray (an article with nothing left to read)
+  Constituent: "#F59E0B", // Warm Amber
+  Knowledge: "#EF4444", // Vibrant Coral/Red
+  Research: "#10B981", // Emerald Green (replaces eye-straining #33FF57)
+  Report: "#3B82F6", // Royal Blue
+  Project: "#F59E0B", // Warm Amber
+  Teaching: "#8B5CF6", // Soft Purple
+  Activity: "#F97316", // Vivid Orange
+  Talk: "#14B8A6", // Teal
+  View: "#A855F7", // Indigo Violet
+};
+
 /**
  * Returns a color string based on the provided flavor.
  * @param flavor - The flavor of the item or "Tag".
@@ -72,22 +89,6 @@ export function getColorForFlavor(
       status === "Failed" ||
       status === "Inactive";
   }
-
-  // Refined, cohesive palette (modern, professional tones with high contrast)
-  const BASE_PALETTE = {
-    Tag: "#6B7280", // Muted Slate (replaces flat #808080)
-    Unknown: "#6B7280", // Muted Slate
-    GeneralReference: "#374151", // Charcoal (replaces stark #000000)
-    Constituent: "#F59E0B", // Warm Amber
-    Knowledge: "#EF4444", // Vibrant Coral/Red
-    Research: "#10B981", // Emerald Green (replaces eye-straining #33FF57)
-    Report: "#3B82F6", // Royal Blue
-    Project: "#F59E0B", // Warm Amber
-    Teaching: "#8B5CF6", // Soft Purple
-    Activity: "#F97316", // Vivid Orange
-    Talk: "#14B8A6", // Teal
-    View: "#A855F7", // Indigo Violet
-  };
 
   // Direct string flavors
   if (flavor === "Tag") return BASE_PALETTE.Tag;
@@ -129,7 +130,7 @@ export function getColorForFlavor(
         articleColor = "#EF4444"; // Soft Crimson
         break;
       default:
-        articleColor = "#4B5563"; // Slate Gray (fallback instead of black)
+        articleColor = BASE_PALETTE.Article;
         break;
     }
 
@@ -234,9 +235,9 @@ export function getMiniIconForFlavorPath(flavor: MiniNodeFlavor): string {
     case "Tag":
       return "/src/assets/tag.svg";
     case "GeneralReference":
-      return "/src/assets/reference.svg";
+      return "/src/assets/generalreference-mini.svg";
     case "Knowledge":
-      return "/src/assets/knowledge.svg";
+      return "/src/assets/knowledge-mini.svg";
     case "Constituent":
       return "/src/assets/error-mini.svg";
     case "Research":
@@ -254,7 +255,7 @@ export function getMiniIconForFlavorPath(flavor: MiniNodeFlavor): string {
     case "View":
       return `/src/assets/view-mini.svg`;
     case "Article":
-      return "/src/assets/reference.svg";
+      return "/src/assets/article-mini.svg";
     default:
       return "/src/assets/error-mini.svg";
   }
@@ -279,32 +280,5 @@ export function getMiniIconForFlavorReact(
  * @returns A string representing the main color associated with the flavor.
  */
 export function getMainColorForFlavor(flavor: MiniNodeFlavor): string {
-  switch (flavor) {
-    case "Tag":
-      return "#808080";
-    case "GeneralReference":
-      return "#000000";
-    case "Constituent":
-      return "#F1C40F";
-    case "Knowledge":
-      return "#FF5733";
-    case "Research":
-      return "#33FF57";
-    case "Report":
-      return "#3357FF";
-    case "Project":
-      return "#F1C40F";
-    case "Teaching":
-      return "#9B59B6";
-    case "Activity":
-      return "#E67E22";
-    case "Talk":
-      return "#1ABC9C";
-    case "View":
-      return "#8E44AD";
-    case "Article":
-      return "#000000"; // Default color for Article flavor
-    default:
-      return "#808080";
-  }
+  return BASE_PALETTE[flavor] ?? BASE_PALETTE.Unknown;
 }

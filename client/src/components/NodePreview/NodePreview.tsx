@@ -11,10 +11,31 @@ import {
   getNode,
 } from "@/utils";
 
-import { useContext, useEffect, useState } from "react";
+import { useContext, useEffect, useState, type CSSProperties } from "react";
 import Graph from "graphology";
 
 import "./NodePreview.scss";
+
+/**
+ * The flavors in the order of their counts, each with its name (singular and plural) for the tooltip.
+ *
+ * The order is fixed, as the order in which the graph lists the children changes while it loads.
+ */
+const COUNTED_FLAVORS: [MiniNodeFlavor, string, string][] = [
+  ["Tag", "tag", "tags"],
+  ["View", "view", "views"],
+  ["Research", "research project", "research projects"],
+  ["Project", "project", "projects"],
+  ["Article", "article", "articles"],
+  ["GeneralReference", "general reference", "general references"],
+  ["Knowledge", "knowledge item", "knowledge items"],
+  ["Report", "report", "reports"],
+  ["Talk", "talk", "talks"],
+  ["Teaching", "teaching item", "teaching items"],
+  ["Activity", "activity", "activities"],
+  ["Constituent", "constituent", "constituents"],
+  ["Unknown", "unknown item", "unknown items"],
+];
 
 export function NodePreview({
   nodeID,
@@ -161,38 +182,30 @@ export function NodePreview({
           </>
         )}
 
-        {childStatistics &&
-          childStatistics.size > 0 &&
-          [...childStatistics.values()].reduce((a, b) => a + b, 0) > 0 && (
-            <div className="node-preview__statistics">
-              {Array.from(childStatistics.entries()).map(([flavor, count]) => {
-                if (count > 0) {
-                  const MiniIcon = getMiniIconForFlavorReact(
-                    flavor as MiniNodeFlavor
-                  );
-                  return (
-                    <span
-                      key={flavor}
-                      className="node-preview__statistics__item"
-                      style={{
-                        backgroundColor: getMainColorForFlavor(
-                          flavor as MiniNodeFlavor
-                        ),
-                      }}
-                    >
-                      <MiniIcon
-                        color="white"
-                        className="node-preview__statistics__item__icon"
-                      />
-                      <span className="node-preview__statistics__item__value">
-                        {count}
-                      </span>
-                    </span>
-                  );
-                }
-              })}
-            </div>
-          )}
+        {childStatistics.size > 0 && (
+          <div className="node-preview__statistics">
+            {COUNTED_FLAVORS.map(([flavor, singular, plural]) => {
+              const count = childStatistics.get(flavor);
+              if (!count) return null;
+              const MiniIcon = getMiniIconForFlavorReact(flavor);
+              return (
+                <span
+                  key={flavor}
+                  className="node-preview__statistics__item"
+                  style={
+                    {
+                      "--accent": getMainColorForFlavor(flavor),
+                    } as CSSProperties
+                  }
+                  title={`${count} ${count === 1 ? singular : plural}`}
+                >
+                  <MiniIcon className="node-preview__statistics__item__icon" />
+                  {count}
+                </span>
+              );
+            })}
+          </div>
+        )}
       </div>
     </div>
   );
