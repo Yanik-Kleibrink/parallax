@@ -95,7 +95,8 @@ export function GraphController({
 
     const checkNodeNonEmphasis = (node: string) => {
       // Search is not used when a defaultNode is set.
-      if (focusNode) {
+      // A listed item can be missing from the graph, e.g. once its file is deleted. Nothing is related to it, so nothing is dimmed.
+      if (focusNode && graph.hasNode(focusNode)) {
         if (!childrenFocusNode.has(node) && !parentsFocusNode.has(node)) {
           return true;
         }

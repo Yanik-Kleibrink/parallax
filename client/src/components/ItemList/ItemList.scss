@@ -105,6 +105,11 @@
         color: $color-text-muted;
         opacity: 1;
       }
+
+      // Safari on the iPad zooms the page to a focused input with smaller text.
+      @media (pointer: coarse) {
+        font-size: 16px;
+      }
     }
 
     button {
@@ -205,6 +210,11 @@
     &__title {
       flex: 1;
       min-width: 0;
+
+      // A citation or link in the title would otherwise take the click.
+      & > * {
+        pointer-events: none;
+      }
     }
 
     &__count {
@@ -257,6 +267,11 @@
       overflow: hidden;
       white-space: nowrap;
       text-overflow: ellipsis;
+
+      // A citation or link in the title would otherwise take the click.
+      & > * {
+        pointer-events: none;
+      }
     }
 
     &__names {

@@ -17,6 +17,7 @@ import {
   useMemo,
   useRef,
   useState,
+  type ContextType,
   type CSSProperties,
   type KeyboardEvent,
   type MouseEvent,
@@ -47,7 +48,7 @@ const DOUBLE_CLICK_TIME = 400;
 const DOUBLE_CLICK_DISTANCE = 6;
 
 /**
- * How long (ms) the pointer rests on an entry before the map highlights it, so that moving across the list does not redraw the map for every entry.
+ * How long (ms) the pointer or the selection rests on an entry before the map highlights it, so that moving across the list does not redraw the map for every entry.
  */
 const HIGHLIGHT_DELAY = 80;
 
@@ -188,32 +189,58 @@ function lastName(author: string): string {
 }
 
 /**
+ * Get those of the items whose last version is still at hand.
+ */
+function cachedItems(
+  baseManager: ContextType<typeof BaseManagerContext>,
+  keys: string[]
+): Map<string, Item> {
+  return new Map(
+    keys.flatMap((key) => {
+      const item = baseManager?.cached(key);
+      return item ? [[key, item] as const] : [];
+    })
+  );
+}
+
+/**
  * Subscribe to several items at once.
  *
- * The items arrive one by one, so all that arrive within a frame are passed on together.
+ * The items arrive one by one, so all that arrive within a frame are passed on together. Until an item arrives, its last known version is used.
  * @param keys The keys of the items.
  * @returns The items that have arrived.
  */
 function useItems(keys: string[]): Map<string, Item> {
   const baseManager = useContext(BaseManagerContext);
-  const [items, setItems] = useState<Map<string, Item>>(new Map());
+  const [items, setItems] = useState(() => cachedItems(baseManager, keys));
 
   // The keys as one value, so that an edit of the page that keeps its child items does not subscribe again.
   const joinedKeys = keys.join("\n");
   useEffect(() => {
     if (!baseManager || !joinedKeys) return;
-    const arrived = new Map<string, Item>();
+    const keys = joinedKeys.split("\n");
+    const arrived = cachedItems(baseManager, keys);
+    let stopped = false;
     let frame: number | undefined;
-    const unsubscribe = joinedKeys.split("\n").map((key) =>
+    const unsubscribe = keys.map((key) =>
       baseManager.subscribe(key, (item) => {
+        if (stopped) return; // An item that was being read can still arrive after unsubscribing.
         arrived.set(key, item);
         frame ??= requestAnimationFrame(() => {
           frame = undefined;
-          setItems(new Map(arrived));
+          setItems((previous) => {
+            const next = new Map<string, Item>();
+            for (const key of keys) {
+              const item = arrived.get(key) ?? previous.get(key);
+              if (item) next.set(key, item);
+            }
+            return next;
+          });
         });
       })
     );
     return () => {
+      stopped = true;
       unsubscribe.forEach((stop) => stop());
       if (frame !== undefined) cancelAnimationFrame(frame);
     };
@@ -308,6 +335,9 @@ export function ItemList({
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
   }, [shortcut, isEmpty, setMinimized]);
+
+  // A panel that goes away while it slides out does not finish, and would otherwise slide out again when it is shown next.
+  if (closing && (minimized || (loaded && isEmpty))) setClosing(false);
 
   // While the next item loads, the panel stays, so that it does not slide in again on every page.
   if (loaded && isEmpty) return null;
@@ -478,7 +508,11 @@ function ItemListPanel({
     setSelected(entry);
     highlighted.current = null;
     clearTimeout(highlightTimer.current);
-    setHighlight(entry && entryKey(entry));
+    // Delayed as well, so that holding an arrow key does not redraw the map for every entry.
+    highlightTimer.current = setTimeout(
+      () => setHighlight(entry && entryKey(entry)),
+      HIGHLIGHT_DELAY
+    );
   };
 
   // Keep the selected entry in view, moving only the list.

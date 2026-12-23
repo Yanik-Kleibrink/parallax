@@ -48,7 +48,7 @@ const READING_LINE = 24;
 /**
  * Get the path of a section: the keys of the sections around it and its own, through constituents as well.
  *
- * Sections with the same title have the same key, so the key alone does not tell them apart.
+ * Sections with the same title have the same key, so the key alone does not tell them apart. The path does, unless they are also in the same section.
  * @param headline The headline of the section. Its id is node-<key>, and it is the first child of the section (see StructuredContentRenderer).
  * @returns The path, each key after a slash.
  */
@@ -81,7 +81,7 @@ function targetID(target: string): string {
 /**
  * Find the element that a scroll target points to (see targetID).
  *
- * Sections with the same title share the id of their headline, so a path selects the one at that place.
+ * Sections with the same title share the id of their headline, so a path selects the one at that place (the first one, if several there have the same title).
  * @param container The scroller of the page.
  * @param target The scroll target.
  * @returns The element, or null if it has not rendered.

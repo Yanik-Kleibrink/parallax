@@ -82,7 +82,9 @@ impl KatexHTMLExport {
 
     /// Render a formula, or return it from the cache.
     ///
-    /// Errors are not cached.
+    /// A formula with a syntax error is cached like any other, as
+    /// KaTeX renders it as error text (throw_on_error is off, see
+    /// base.rs).
     fn render(
         &self,
         input: &str,
