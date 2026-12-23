@@ -255,6 +255,10 @@ export function NodeView({
   >(null);
   const [userInteracted, setUserInteracted] = useState(false);
   const [connected, setConnected] = useState<boolean>(false);
+  // The path of the section that the user reads in the content window (sectionPath in NodeContent), which the table of contents highlights.
+  const [currentSection, setCurrentSection] = useState<string | undefined>(
+    undefined
+  );
 
   const [pdfURL, setPDFURL] = useState<string | null>(null);
   const [htmlURL, setHTMLURL] = useState<string | null>(null);
@@ -495,6 +499,7 @@ export function NodeView({
             });
           }}
           collapsed={nodeDetailsState === "Minimized"}
+          currentSection={contentWindowOpen ? currentSection : undefined}
         />
 
         {nodeDetailsState === "Minimized" && layout === "horizontal" && (
@@ -588,6 +593,7 @@ export function NodeView({
                   hash={hash}
                   setHash={setHash}
                   nodePreviewFunction={nodePreviewFunction}
+                  onSectionChange={setCurrentSection}
                 />
               );
               break;

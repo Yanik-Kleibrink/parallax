@@ -5,25 +5,66 @@
 
   height: 100%;
 
+  // The table of contents is smaller and quieter than the text, so that it reads as navigation: main sections are bold, and deeper levels are grayer and hang on a thin line.
   &__toc {
     flex-grow: 1;
 
     overflow-y: auto;
-    ul {
-      list-style: none;
 
-      li:hover {
+    font-size: 0.875rem;
+    line-height: 1.35;
+    color: $color-text-secondary;
+
+    // The list fades out at the bottom, where it goes on, and has as much room below its last entry.
+    mask-image: linear-gradient(
+      to bottom,
+      black calc(100% - 2.5rem),
+      transparent
+    );
+
+    // Without specificity, so that the levels below can indent.
+    :where(ul) {
+      list-style: none;
+      margin: 0;
+      padding: 0;
+
+      &:empty {
+        display: none;
       }
     }
 
-    & > ul > li > .structured-section__section__headline {
-      text-transform: uppercase;
-      text-align: center;
-      margin-top: 1rem;
-    }
+    &__list {
+      padding-block-end: 2.5rem;
 
-    & > ul {
-      padding: 0;
+      > li {
+        margin-block-start: 0.6rem;
+
+        // The main sections.
+        > a:not([aria-current]) {
+          font-weight: 650;
+          color: $color-text-primary;
+        }
+
+        > ul {
+          > li > a:not([aria-current]) {
+            color: $color-text-primary;
+          }
+
+          ul {
+            margin-inline-start: 0.75rem;
+            padding-inline-start: 0.4rem;
+            border-inline-start: 1px solid $color-border;
+          }
+
+          ul ul a:not([aria-current], :hover) {
+            color: color-mix(
+              in oklab,
+              $color-text-secondary 65%,
+              $color-text-muted
+            );
+          }
+        }
+      }
     }
   }
 }

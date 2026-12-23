@@ -1,15 +1,48 @@
 .structured-section {
   &__section {
     &__anchor {
+      display: block;
+      padding: 0.28rem 0.5rem;
+
+      color: inherit;
+      border-radius: 8px;
+
       cursor: pointer;
+      transition: background 0.15s ease;
+
+      &:hover,
+      &:focus {
+        color: $color-text-primary;
+        text-decoration: none;
+        background: rgba(0, 0, 0, 0.05);
+      }
+
+      // The section that the user reads, in the color of the page's icon (--accent is set by NodeDetails).
+      &--current,
+      &--current:hover,
+      &--current:focus {
+        font-weight: 600;
+        color: color-mix(in oklab, var(--accent) 65%, black);
+        background: color-mix(in oklab, white 88%, var(--accent));
+      }
     }
 
     &__headline {
       display: flex;
-      gap: 1rem;
+      align-items: baseline;
+      gap: 0.6rem;
 
       &__title {
         flex-grow: 1;
+      }
+
+      &__progress {
+        flex-shrink: 0;
+        width: 0.7rem;
+        height: 0.7rem;
+        // The icon has no baseline of its own, so it sits on that of the title and moves down to its middle.
+        transform: translateY(0.05rem);
+        opacity: 0.55;
       }
     }
   }

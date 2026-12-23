@@ -40,6 +40,32 @@ const SCROLL_SETTLE = 600;
 const SCROLL_TARGET_MAX = 10000;
 
 /**
+ * How far (px) below the top of the view a headline may be for its section to count as the one that the user reads.
+ * It is small, as a jump puts the headline at the very top, and the section after a short one must not count instead.
+ */
+const READING_LINE = 24;
+
+/**
+ * Get the path of a section: the keys of the sections around it and its own, through constituents as well.
+ *
+ * Sections with the same title have the same key, so the key alone does not tell them apart.
+ * @param headline The headline of the section. Its id is node-<key>, and it is the first child of the section (see StructuredContentRenderer).
+ * @returns The path, each key after a slash.
+ */
+function sectionPath(headline: Element): string {
+  let path = "";
+  let section = headline.parentElement;
+  while (section) {
+    path = `/${section.firstElementChild?.id.slice("node-".length)}${path}`;
+    section =
+      section.parentElement?.closest<HTMLElement>(
+        ".structured-content__section, .structured-content__progress-section"
+      ) ?? null;
+  }
+  return path;
+}
+
+/**
  * The keys that scroll the page. Pressing one of them hands scrolling to the user, while any other key (e.g. right Alt for dictation) does not.
  */
 const SCROLL_KEYS = new Set([
@@ -87,17 +113,20 @@ const SCROLL_KEYS = new Set([
  * @param hash The id of the headline to scroll to, if any.
  * @param setHash The function that clears the hash once the scroll has ended.
  * @param nodePreviewFunction The function that opens a preview of a referenced node.
+ * @param onSectionChange The function that is called with the path (sectionPath) of the section that the user reads whenever it changes, and with undefined above the first section and on unmount.
  */
 export function NodeContent({
   nodeID,
   hash,
   setHash,
   nodePreviewFunction = undefined,
+  onSectionChange,
 }: {
   nodeID: string;
   hash?: string;
   setHash?: (hash: string | undefined) => void;
   nodePreviewFunction?: (nodeID: string) => void;
+  onSectionChange?: (path: string | undefined) => void;
 }) {
   const scrollRef = useRef<HTMLDivElement | null>(null);
   useRemoteScrollRoot(nodeID, scrollRef);
@@ -270,6 +299,47 @@ export function NodeContent({
     );
     return () => off.abort();
   }, [finish]);
+
+  // The section that the user reads is that of the last headline above the reading line.
+  // It is looked up at most once per frame, after a scroll or a change of the page's size.
+  useEffect(() => {
+    const scroller = scrollRef.current;
+    if (!onSectionChange || !scroller) return;
+    // These collections are live, and the browser searches the page again only after it has changed.
+    const headlines = [
+      "structured-content__section-headline",
+      "structured-content__progress-section-headline",
+    ].map((name) => scroller.getElementsByClassName(name));
+    let frame = 0;
+    let last: string | undefined = undefined;
+    const update = () => {
+      frame = 0;
+      const line = scroller.getBoundingClientRect().top + READING_LINE;
+      let best: { top: number; headline: Element } | undefined;
+      for (const collection of headlines) {
+        for (const headline of collection) {
+          const top = headline.getBoundingClientRect().top;
+          if (top <= line && (!best || top > best.top))
+            best = { top, headline };
+        }
+      }
+      const section = best && sectionPath(best.headline);
+      if (section !== last) onSectionChange(section);
+      last = section;
+    };
+    const schedule = () => {
+      if (!frame) frame = requestAnimationFrame(update);
+    };
+    const resizes = new ResizeObserver(schedule);
+    if (scroller.firstElementChild) resizes.observe(scroller.firstElementChild);
+    scroller.addEventListener("scroll", schedule, { passive: true });
+    return () => {
+      cancelAnimationFrame(frame);
+      resizes.disconnect();
+      scroller.removeEventListener("scroll", schedule);
+      onSectionChange(undefined);
+    };
+  }, [onSectionChange, nodeID]);
 
   // A stable context lets the memoized StructuredContentList skip re-rendering the document when only the hash changes.
   const context = useMemo(

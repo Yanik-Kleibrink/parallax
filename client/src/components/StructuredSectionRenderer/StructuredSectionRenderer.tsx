@@ -1,4 +1,4 @@
-import type { StructuredContent, Item } from "@/models";
+import type { StructuredContent, Item, ProgressState } from "@/models";
 import { BaseManagerContext } from "@/providers";
 import { ProgressIcon } from "@/utils";
 import { StructuredContentRenderer } from "@/components";
@@ -17,6 +17,16 @@ interface StructuredSectionRendererContext {
    * This might involve opening the contents section.
    */
   openLink?: (key: string) => void;
+
+  /**
+   * The path of the section that the user reads, whose entry is highlighted (see sectionPath in NodeContent).
+   */
+  currentSection?: string;
+
+  /**
+   * The path of the section around the content, through constituents as well. It is empty at the top level.
+   */
+  path?: string;
 }
 
 /**
@@ -30,102 +40,15 @@ export function StructuredSectionRenderer({
   context: StructuredSectionRendererContext;
 }) {
   if ("Section" in content) {
-    return (
-      <li className="structured-section__section">
-        {/*
-        href is not used to prevent navigate from jumping to the section.
-        Instead a custom scroll function in NodeContent will trigger.
-          */}
-        <a
-          onClick={() =>
-            context.openLink && context.openLink(content.Section.key)
-          }
-          className="structured-section__section__anchor"
-        >
-          <span className="structured-section__section__headline">
-            <span className="structured-section__section__headline__title">
-              {content.Section.title.map((subContent, index) => (
-                <StructuredContentRenderer
-                  key={index}
-                  content={subContent}
-                  context={{ depth: 0 }}
-                />
-              ))}
-            </span>
-          </span>
-        </a>
-        <ul className="structured-sections__subsections">
-          {content.Section.content
-            .filter(
-              (subContent) =>
-                "Section" in subContent ||
-                "ProgressSection" in subContent ||
-                "Add" in subContent
-            )
-            .map((subContent, index) => (
-              <StructuredSectionRenderer
-                key={index}
-                content={subContent}
-                context={context}
-              />
-            ))}
-        </ul>
-      </li>
-    );
+    return <SectionEntry section={content.Section} context={context} />;
   }
   if ("ProgressSection" in content) {
     return (
-      <li className="structured-section__section">
-        {/*
-        href is not used to prevent navigate from jumping to the section.
-        Instead a custom scroll function in NodeContent will trigger.
-          */}
-        <a
-          onClick={() =>
-            context.openLink && context.openLink(content.ProgressSection.key)
-          }
-          className="structured-section__section__anchor"
-        >
-          <span className="structured-section__section__headline">
-            <span className="structured-section__section__headline__title">
-              {content.ProgressSection.title.map((subContent, index) => (
-                <StructuredContentRenderer
-                  key={index}
-                  content={subContent}
-                  context={{ depth: 0 }}
-                />
-              ))}
-            </span>
-            <ProgressIcon
-              progress={content.ProgressSection.state}
-              style={{
-                display: "inline",
-                marginRight: "0.5em",
-                width: "1em",
-                height: "1em",
-                verticalAlign: "-0.125em",
-                flexShrink: "0",
-              }}
-            />
-          </span>
-        </a>
-        <ul className="structured-section__subsections">
-          {content.ProgressSection.content
-            .filter(
-              (subContent) =>
-                "Section" in subContent ||
-                "ProgressSection" in subContent ||
-                "Add" in subContent
-            )
-            .map((subContent, index) => (
-              <StructuredSectionRenderer
-                key={index}
-                content={subContent}
-                context={context}
-              />
-            ))}
-        </ul>
-      </li>
+      <SectionEntry
+        section={content.ProgressSection}
+        progress={content.ProgressSection.state}
+        context={context}
+      />
     );
   }
   if ("Add" in content) {
@@ -133,6 +56,83 @@ export function StructuredSectionRenderer({
   }
 
   return null;
+}
+
+/**
+ * Renders the entry of one section, followed by the entries of the sections inside it.
+ * @param section The section.
+ * @param progress The progress state, for a progress section.
+ * @param context The rendering context.
+ */
+function SectionEntry({
+  section,
+  progress,
+  context,
+}: {
+  section: {
+    key: string;
+    title: StructuredContent[];
+    content: StructuredContent[];
+  };
+  progress?: ProgressState;
+  context: StructuredSectionRendererContext;
+}) {
+  // The key alone is not enough, as sections with the same title have the same key.
+  const path = `${context.path ?? ""}/${section.key}`;
+  const current = context.currentSection === path;
+
+  return (
+    <li className="structured-section__section">
+      {/*
+        href is not used to prevent navigate from jumping to the section.
+        Instead a custom scroll function in NodeContent will trigger.
+          */}
+      <a
+        onClick={() => context.openLink?.(section.key)}
+        className={[
+          "structured-section__section__anchor",
+          current && "structured-section__section__anchor--current",
+        ]
+          .filter(Boolean)
+          .join(" ")}
+        aria-current={current ? "location" : undefined}
+      >
+        <span className="structured-section__section__headline">
+          <span className="structured-section__section__headline__title">
+            {section.title.map((subContent, index) => (
+              <StructuredContentRenderer
+                key={index}
+                content={subContent}
+                context={{ depth: 0 }}
+              />
+            ))}
+          </span>
+          {progress && (
+            <ProgressIcon
+              progress={progress}
+              className="structured-section__section__headline__progress"
+            />
+          )}
+        </span>
+      </a>
+      <ul className="structured-section__subsections">
+        {section.content
+          .filter(
+            (subContent) =>
+              "Section" in subContent ||
+              "ProgressSection" in subContent ||
+              "Add" in subContent
+          )
+          .map((subContent, index) => (
+            <StructuredSectionRenderer
+              key={index}
+              content={subContent}
+              context={{ ...context, path }}
+            />
+          ))}
+      </ul>
+    </li>
+  );
 }
 
 /**
