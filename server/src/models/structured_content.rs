@@ -118,6 +118,14 @@ pub enum StructuredContent {
         flavor: TQFFlavor,
         /// The ID, if the work item has one.
         id: Option<String>,
+
+        /// When is the TQF resolved or no longer relevant.
+        ///
+        /// This is either a date or a reason for the expiration, e.g., "resolved", "no longer relevant", etc.
+        expires: Option<Expiry>,
+
+        /// The topic / thread the TQF is part of, if any.
+        topic: Option<Vec<StructuredContent>>,
     },
 
     /// An itemized list.
@@ -129,6 +137,13 @@ pub enum StructuredContent {
     /// this point the structured content of the string should be
     /// added.
     Add(String),
+}
+
+/// The expiration of a TQF, either a date or a reason.
+#[derive(Serialize, Debug, PartialEq)]
+pub enum Expiry {
+    Date(chrono::NaiveDate),
+    Reason(String),
 }
 
 /// A tag is a special type of headline that functions as a tag.

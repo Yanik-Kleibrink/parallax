@@ -8,6 +8,9 @@ export type ProgressState = "Proposed" | "Started" | "Completed" | "Paused";
 
 export type TQFFlavor = "Question" | "Fix" | "Todo" | "Aside" | "Answer";
 
+/** An ISO date without a time zone (e.g. "2026-12-24"), or the reason that ends the TQF. */
+export type Expiry = { Date: string } | { Reason: string };
+
 export type BlockFlavor =
   | "Theorem"
   | "Definition"
@@ -121,6 +124,8 @@ export type StructuredContent =
         content: StructuredContent[];
         flavor: TQFFlavor;
         id: string | null;
+        expires: Expiry | null;
+        topic: StructuredContent[] | null;
       };
     }
   | {

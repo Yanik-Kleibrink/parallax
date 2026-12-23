@@ -29,7 +29,9 @@ import { Highlight, themes } from "prism-react-renderer";
 import Prism from "prismjs";
 
 import "./StructuredContentRenderer.scss";
+import { TQFMeta } from "./TQFMeta";
 import { TQFStack } from "./TQFStack";
+import { useExpiring } from "./useExpiring";
 
 /**
  * A context that tracks important information during the rendering of structured content.
@@ -468,7 +470,8 @@ function Section({
  * This component renders a TQF as a card.
  *
  * While the remote control emphasizes it, the card pulses, and a TQF with an ID shows an X that dismisses it.
- * The X comes after the content, as the first child of the card is its summary line, which a folded card keeps (TQFStack.scss and TQFStackScroll.ts).
+ * A line at the top shows its topic and its expiry, and the card turns gray the day before it expires.
+ * The X and that line come after the content, as the first child of the card is its summary line, which a folded card keeps (TQFStack.scss and TQFStackScroll.ts).
  * @param tqf The TQF.
  * @param context The rendering context.
  */
@@ -480,6 +483,10 @@ function TQF({
   context: StructuredContentRendererContext;
 }) {
   const { pulsing, dismissible, dismiss } = useRemoteTQF(tqf.id);
+  // An older server sends neither the topic nor the expiry.
+  const topic = tqf.topic ?? null;
+  const expires = tqf.expires ?? null;
+  const expiring = useExpiring(expires);
 
   return (
     <div
@@ -488,6 +495,8 @@ function TQF({
         `structured-content__tqf--${tqf.flavor.toLowerCase()}`,
         pulsing && "structured-content__tqf--pulse",
         dismissible && "structured-content__tqf--dismissible",
+        (topic || expires) && "structured-content__tqf--meta",
+        expiring && "structured-content__tqf--expiring",
       ]
         .filter(Boolean)
         .join(" ")}
@@ -498,6 +507,18 @@ function TQF({
         contents={tqf.content}
         context={{ ...context, depth: context.depth + 1 }}
       />
+      {(topic || expires) && (
+        <TQFMeta
+          topic={topic?.map((subContent, index) => (
+            <StructuredContentRenderer
+              key={index}
+              content={subContent}
+              context={context}
+            />
+          ))}
+          expires={expires}
+        />
+      )}
       {dismissible && (
         <button
           type="button"

@@ -374,10 +374,15 @@ class TQFStackScroller {
    */
   fold(card: HTMLElement, opening: boolean): number {
     let distance = 0;
-    // The X of a dismissible card does not fold (see TQFStack.scss).
+    // The X of a dismissible card and the line with its topic and expiry do not fold (see TQFStack.scss).
     const details = Array.from(card.children)
       .slice(1)
-      .filter((child) => !child.matches(".structured-content__tqf-dismiss"));
+      .filter(
+        (child) =>
+          !child.matches(
+            ".structured-content__tqf-dismiss, .structured-content__tqf__meta"
+          )
+      );
     for (const child of details) {
       distance += opening
         ? child.scrollHeight

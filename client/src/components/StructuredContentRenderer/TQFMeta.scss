@@ -1,0 +1,72 @@
+// This file contains the styles of the line with the topic and the expiry of a TQF (see TQFMeta.tsx).
+
+.structured-content__tqf {
+  // The line sits in the top left corner, level with the X and as faint.
+  &__meta {
+    position: absolute;
+    top: 0.5rem;
+    left: 1rem;
+    right: 1rem;
+
+    display: flex;
+    align-items: center;
+    gap: 0.75rem;
+    height: 1.25rem;
+
+    line-height: 1.25rem;
+    white-space: nowrap;
+    color: $color-text-secondary;
+    opacity: 0.5;
+
+    // This overrides the font size that a TQF gives its children.
+    &,
+    * {
+      font-size: 0.75rem;
+    }
+
+    // Without room for both, each gets half of the line and is cut off there. One that needs less than its half leaves the rest to the other.
+    &__topic,
+    &__expiry {
+      flex: 1 1 0;
+      min-width: 0;
+      max-width: max-content;
+    }
+
+    &__topic,
+    &__expiry > span {
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    &__expiry {
+      display: flex;
+      align-items: center;
+      gap: 0.3rem;
+
+      svg {
+        flex: none;
+      }
+    }
+  }
+
+  // The line keeps clear of the X.
+  &--dismissible > &__meta {
+    right: 2rem;
+  }
+
+  // The room for the line is a margin of the first block and not a padding of the card, as the stack relies on the padding of a folded card (see $tqf-min-height in TQFStack.scss).
+  &--meta > :first-child {
+    margin-block-start: 1rem;
+  }
+
+  // A TQF that expires tomorrow, today, or has expired is gray.
+  &--expiring {
+    --accent: #{$color-border-hover};
+
+    background: $color-background-disabled;
+
+    > :not(.structured-content__tqf-dismiss) {
+      opacity: 0.5;
+    }
+  }
+}

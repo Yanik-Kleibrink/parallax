@@ -3,10 +3,12 @@ use crate::html::latex::HTMLLatexExport;
 use crate::html::tikz::HTMLTikzExport;
 use crate::models::item::CitationInformation;
 use crate::models::structured_content::{
-    BlockFlavor, DisplayMode, LinkTarget, ProgressState,
+    BlockFlavor, DisplayMode, Expiry, LinkTarget, ProgressState,
     StructuredContent, TQFFlavor, Tag,
 };
 use crate::parsing::regexes::*;
+
+use chrono::NaiveDate;
 
 use orgize::ParseConfig;
 use orgize::ast::*;
@@ -250,6 +252,51 @@ impl HTMLExportConfiguration {
             .map(|m| m.as_str().to_owned())
     }
 
+    /// This obtains the value of an affiliated keyword of a block,
+    /// e.g. `charts` for `#+TOPIC: charts` and the key `#+topic`.
+    ///
+    /// The key is case-insensitive. A keyword without a value counts
+    /// as missing.
+    fn extract_affiliated_value(
+        b: &SpecialBlock,
+        key: &str,
+    ) -> Option<String> {
+        b.syntax()
+            .children()
+            .filter(|c| c.kind() == AFFILIATED_KEYWORD)
+            .find_map(|c| {
+                let raw = AffiliatedKeyword::cast(c)?.raw();
+                let (found, value) = raw.split_once(':')?;
+                let value = value.trim();
+                (found.trim().eq_ignore_ascii_case(key)
+                    && !value.is_empty())
+                .then(|| value.to_owned())
+            })
+    }
+
+    /// Extracts the expiry of a TQF from the value of `#+EXPIRES:`.
+    ///
+    /// A date can be an org timestamp (`[2026-12-24 Thu]` or
+    /// `<2026-12-24 Thu>`, a time is ignored) or a plain
+    /// `2026-12-24`. Everything else is the reason for the expiry.
+    fn extract_expiry(value: &str) -> Expiry {
+        let date = value
+            .strip_prefix('[')
+            .and_then(|v| v.strip_suffix(']'))
+            .or_else(|| {
+                value
+                    .strip_prefix('<')
+                    .and_then(|v| v.strip_suffix('>'))
+            })
+            .and_then(|v| v.split_whitespace().next())
+            .unwrap_or(value);
+
+        match NaiveDate::parse_from_str(date, "%Y-%m-%d") {
+            Ok(date) => Expiry::Date(date),
+            Err(_) => Expiry::Reason(value.to_owned()),
+        }
+    }
+
     /// This obtains the content of a subblock with the given name
     /// from a SpecialBlock. If the subblock does not exist, an
     /// empty vector is returned.
@@ -337,6 +384,12 @@ impl HTMLExportConfiguration {
                 "LABEL".into(),
                 "VERIFIED".into(),
                 "UNVERIFIED".into(),
+                // The topic and the expiry of a TQF block (orgize
+                // matches the case).
+                "TOPIC".into(),
+                "topic".into(),
+                "EXPIRES".into(),
+                "expires".into(),
             ],
             ..Default::default()
         };
@@ -708,10 +761,31 @@ impl HTMLExportConfiguration {
                                 }
                             };
 
+                            let topic =
+                                Self::extract_affiliated_value(
+                                    &b, "#+topic",
+                                )
+                                .map(|topic| {
+                                    self.render_latex_and_citations(
+                                        &topic,
+                                    )
+                                });
+
+                            let expires =
+                                Self::extract_affiliated_value(
+                                    &b,
+                                    "#+expires",
+                                )
+                                .map(|expires| {
+                                    Self::extract_expiry(&expires)
+                                });
+
                             return vec![StructuredContent::TQF {
                                 flavor,
                                 content,
                                 id: Self::extract_block_id(&b),
+                                topic,
+                                expires,
                             }];
                         }
 
@@ -980,6 +1054,8 @@ impl HTMLExportConfiguration {
                                     id: caps
                                         .name("id")
                                         .map(|m| m.as_str().to_owned()),
+                                    topic: None,
+                                    expires: None,
                                 }];
                             }
                             _ => {
@@ -1387,6 +1463,8 @@ pub mod tests {
                 " This is a todo item.".to_string()
             )],
             id: None,
+            topic: None,
+            expires: None,
         }]
     );
 
@@ -1399,6 +1477,8 @@ pub mod tests {
                 " This is a fix item.".to_string()
             )],
             id: Some("7f3a".to_string()),
+            topic: None,
+            expires: None,
         }]
     );
 
@@ -1415,6 +1495,8 @@ This is a question block.
                 )],
             }],
             id: None,
+            topic: None,
+            expires: None,
         }]
     );
 
@@ -1431,6 +1513,8 @@ This is a question block.
                 )],
             }],
             id: Some("q1".to_string()),
+            topic: None,
+            expires: None,
         }]
     );
 
@@ -1447,6 +1531,8 @@ An aside.
                 )],
             }],
             id: Some("s1".to_string()),
+            topic: None,
+            expires: None,
         }]
     );
 
@@ -1459,6 +1545,8 @@ An aside.
                 " An answer.".to_string()
             )],
             id: Some("a1".to_string()),
+            topic: None,
+            expires: None,
         }]
     );
 
@@ -1471,6 +1559,8 @@ An aside.
                 " This is a todo item.".to_string()
             )],
             id: Some("d1".to_string()),
+            topic: None,
+            expires: None,
         }]
     );
 
@@ -1483,6 +1573,8 @@ An aside.
                 " This is a question item.".to_string()
             )],
             id: Some("q2".to_string()),
+            topic: None,
+            expires: None,
         }]
     );
 
@@ -1499,6 +1591,8 @@ This is a todo block.
                 )],
             }],
             id: Some("t1".to_string()),
+            topic: None,
+            expires: None,
         }]
     );
 
@@ -1864,5 +1958,72 @@ for i in range(10):
                 StructuredContent::Text(".".to_string())
             ],
         }]
+    );
+}
+
+/// Parses a TQF block with the given affiliated keywords and
+/// returns its topic and its expiry.
+#[cfg(test)]
+fn parse_tqf_keywords(
+    keywords: &str,
+) -> (Option<Vec<StructuredContent>>, Option<Expiry>) {
+    let mut parsed = tests::get_export_config().parse(&format!(
+        "{keywords}#+begin_aside :id s1\nAn aside.\n#+end_aside"
+    ));
+    assert_eq!(parsed.len(), 1, "{parsed:?}");
+    match parsed.remove(0) {
+        StructuredContent::TQF {
+            topic, expires, id, ..
+        } => {
+            assert_eq!(id, Some("s1".to_string()));
+            (topic, expires)
+        }
+        other => panic!("not a TQF: {other:?}"),
+    }
+}
+
+#[test]
+fn test_tqf_topic_and_expiry() {
+    let topic =
+        |t: &str| Some(vec![StructuredContent::Text(t.to_string())]);
+    let date = NaiveDate::from_ymd_opt(2026, 12, 24).unwrap();
+
+    assert_eq!(parse_tqf_keywords(""), (None, None));
+    assert_eq!(
+        parse_tqf_keywords(
+            "#+TOPIC: charts: the basics\n#+EXPIRES: [2026-12-24 Thu]\n"
+        ),
+        (topic("charts: the basics"), Some(Expiry::Date(date)))
+    );
+    assert_eq!(
+        parse_tqf_keywords(
+            "#+expires: until cited\n#+topic: charts\n"
+        ),
+        (
+            topic("charts"),
+            Some(Expiry::Reason("until cited".to_string()))
+        )
+    );
+    for value in
+        ["2026-12-24", "<2026-12-24>", "<2026-12-24 Thu 14:00>"]
+    {
+        assert_eq!(
+            parse_tqf_keywords(&format!("#+EXPIRES: {value}\n")),
+            (None, Some(Expiry::Date(date)))
+        );
+    }
+    assert_eq!(
+        parse_tqf_keywords("#+EXPIRES: [2026-13-40]\n").1,
+        Some(Expiry::Reason("[2026-13-40]".to_string()))
+    );
+    assert_eq!(parse_tqf_keywords("#+EXPIRES:\n"), (None, None));
+}
+
+#[test]
+fn test_expiry_json() {
+    let date = NaiveDate::from_ymd_opt(2026, 12, 24).unwrap();
+    assert_eq!(
+        serde_json::to_string(&Expiry::Date(date)).unwrap(),
+        r#"{"Date":"2026-12-24"}"#
     );
 }
