@@ -94,6 +94,48 @@
     }
   }
 
+  // Minimized, the sidebar is a narrow card with its buttons at the top and the full map at the bottom.
+  &--minimized.sidebar-container--horizontal {
+    flex-direction: column;
+    justify-content: flex-start;
+    gap: 0.35rem;
+
+    padding-block: 0.35rem;
+
+    & .navigation {
+      // Otherwise it takes a gap in the column.
+      position: absolute;
+    }
+  }
+
+  &__strip-button {
+    flex-shrink: 0;
+    width: 2.3rem;
+    height: 2.3rem;
+
+    display: flex;
+    justify-content: center;
+    align-items: center;
+
+    font-size: 1.3rem;
+    color: $color-text-primary;
+    background: none;
+    border: none;
+    border-radius: 0.65rem;
+
+    cursor: pointer;
+
+    &:hover,
+    &:focus-visible {
+      background: rgba(0, 0, 0, 0.06);
+    }
+
+    &--last {
+      margin-block-start: auto;
+      font-size: 1.1rem;
+    }
+  }
+
   &--horizontal {
     & .sidebar-container {
       max-width: $default-minimized-node-size;

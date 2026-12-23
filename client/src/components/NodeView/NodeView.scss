@@ -28,10 +28,8 @@
       position: relative;
       cursor: pointer;
 
-      & .node-details {
-        &__toc {
-          visibility: collapse;
-        }
+      > .node-details__toc {
+        visibility: collapse;
       }
 
       & .node-view {
@@ -58,6 +56,9 @@
         height: 100%;
         max-width: 50ch;
 
+        // More room above the icon and the title than at the sides.
+        padding-block-start: 2rem;
+
         // Ensure that the spacing looks correct when no divider is present.
         &:last-child {
           margin-right: $default-padding;
@@ -66,6 +67,105 @@
         &--minimized {
           width: $default-minimized-node-size;
           min-width: $default-minimized-node-size;
+
+          --idle: #{$color-border};
+
+          &:hover {
+            --idle: #{$color-text-muted};
+          }
+
+          // The outline: a short line for each section, longer for the upper levels, and in color for the section that the user reads.
+          > .node-details__toc {
+            visibility: visible;
+            flex: 0 1 auto;
+            min-height: 0;
+
+            display: flex;
+            flex-direction: column;
+
+            padding-inline-start: 0.35rem;
+            overflow: hidden;
+            mask-image: none;
+
+            // All lines are items of one column, which moves them closer together when there are many.
+            ul,
+            li {
+              display: contents;
+            }
+
+            // Sections below the third level have no line, but color that of the section around them.
+            ul ul ul ul {
+              display: none;
+            }
+
+            a {
+              --line: var(--idle);
+              --length: 0.55rem;
+
+              flex: 0 1 0.6rem;
+              min-height: 3px;
+
+              display: flex;
+              align-items: center;
+
+              padding: 0;
+              background: none;
+
+              &::before {
+                content: "";
+                width: var(--length);
+                height: 2.5px;
+                border-radius: 2px;
+                background: var(--line);
+                transition: background 0.15s ease;
+              }
+
+              > * {
+                display: none;
+              }
+            }
+
+            > ul > li > a {
+              --line: #{$color-text-muted};
+              --length: 1.5rem;
+            }
+
+            > ul > li > ul > li > a {
+              --length: 1rem;
+            }
+
+            a[aria-current],
+            > ul > li > ul > li > ul > li:has(ul [aria-current]) > a {
+              --line: var(--accent);
+              --length: 1.8rem;
+
+              &::before {
+                height: 4px;
+              }
+            }
+          }
+
+          // Without sections, an icon takes the place of the outline.
+          .node-view__details__minimized-indicator {
+            position: static;
+            transform: none;
+
+            display: flex;
+            justify-content: center;
+
+            font-size: 1.25rem;
+            color: $color-text-secondary;
+          }
+
+          > .node-details__toc:has(a)
+            ~ .node-view__details__minimized-indicator {
+            display: none;
+          }
+
+          .node-view__details__buttons {
+            margin-block-start: auto;
+          }
+
           & .node-view {
             &__details {
               &__buttons {
@@ -186,12 +286,16 @@
     width: 1px;
     min-width: 1px;
     margin-inline: 1rem;
-    height: 90%;
-    background: rgba(0, 0, 0, 0.25);
+    height: 100%;
 
-    align-self: center;
-
-    box-shadow: 0 0 12px rgba(0, 0, 0, 0.25);
+    // A quiet line that fades out toward the edges of the page.
+    background: linear-gradient(
+      to bottom,
+      transparent,
+      #{$color-border} 6rem,
+      #{$color-border} calc(100% - 6rem),
+      transparent
+    );
   }
 
   &--vertical {

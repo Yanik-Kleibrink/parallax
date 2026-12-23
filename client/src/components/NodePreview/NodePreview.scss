@@ -7,6 +7,8 @@
   &__icon {
     height: 4rem;
     width: 4rem;
+    // Otherwise the edge of the box can cut off the outer ring.
+    overflow: visible;
   }
 
   &--collapsed {

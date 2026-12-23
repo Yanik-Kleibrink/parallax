@@ -229,7 +229,7 @@ function useItems(keys: string[]): Map<string, Item> {
  * Whether the panel is open and its height are remembered on this device.
  * The key "/" opens the panel and starts filtering.
  * @param nodeID The open item (or tag).
- * @param minimized Whether the sidebar is minimized, which hides the button and the panel.
+ * @param minimized Whether the sidebar is minimized, which hides the panel and shows a button for the strip instead (see Sidebar).
  * @param setMinimized The function that minimizes the sidebar or opens it again.
  * @param showButton Whether the button is shown while the panel is closed.
  * @param shortcut Whether the key "/" is active.
@@ -310,7 +310,24 @@ export function ItemList({
   }, [shortcut, isEmpty, setMinimized]);
 
   // While the next item loads, the panel stays, so that it does not slide in again on every page.
-  if (minimized || (loaded && isEmpty)) return null;
+  if (loaded && isEmpty) return null;
+
+  if (minimized) {
+    if (!loaded) return null;
+    return (
+      <button
+        className="sidebar-container__strip-button"
+        title="Child items (/)"
+        aria-label="Child items"
+        onClick={() => {
+          setMinimized(false);
+          changeOpen(true);
+        }}
+      >
+        <ListNested />
+      </button>
+    );
+  }
 
   if (!open && !closing) {
     if (!showButton || !loaded) return null;

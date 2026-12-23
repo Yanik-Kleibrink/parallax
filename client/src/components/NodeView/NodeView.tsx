@@ -500,6 +500,7 @@ export function NodeView({
             });
           }}
           collapsed={nodeDetailsState === "Minimized"}
+          outline={layout === "horizontal"}
           currentSection={contentWindowOpen ? currentSection : undefined}
         />
 

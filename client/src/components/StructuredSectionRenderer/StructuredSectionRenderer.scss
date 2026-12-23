@@ -42,6 +42,8 @@
         height: 0.7rem;
         // The icon has no baseline of its own, so it sits on that of the title and moves down to its middle.
         transform: translateY(0.05rem);
+        // The circle touches the edge of its box, which would cut it off when it falls between two pixels.
+        overflow: visible;
         opacity: 0.55;
       }
     }

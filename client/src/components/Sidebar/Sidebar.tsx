@@ -84,6 +84,17 @@ export function Sidebar({
         </div>
       )}
 
+      {/* The strip of the minimized sidebar: its buttons in a column. A click anywhere else on it opens the map as well. */}
+      {minimized && layout === "horizontal" && (
+        <button
+          className="sidebar-container__strip-button"
+          title="Open the map"
+          aria-label="Open the map"
+        >
+          <Compass />
+        </button>
+      )}
+
       {defaultNode && openPreview && (
         <ItemList
           nodeID={defaultNode}
@@ -118,15 +129,24 @@ export function Sidebar({
           </div>
         </div>
       )}
-      {minimized && (
+      {minimized && layout === "horizontal" && (
+        <button
+          className="sidebar-container__strip-button sidebar-container__strip-button--last"
+          title="Open the full map"
+          aria-label="Open the full map"
+          onClick={(event) => {
+            navigate(`/${baseManager?.getName()}`);
+            event.stopPropagation();
+          }}
+        >
+          <ArrowsAngleExpand />
+        </button>
+      )}
+      {minimized && layout === "vertical" && (
         <div
           className="sidebar-container__overlay"
           onClick={(event) => {
-            if (layout === "horizontal") {
-              setMinimized(false);
-            } else {
-              navigate(`/${baseManager?.getName()}`);
-            }
+            navigate(`/${baseManager?.getName()}`);
             event.stopPropagation();
           }}
         >

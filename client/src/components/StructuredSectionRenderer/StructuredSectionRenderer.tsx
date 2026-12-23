@@ -147,7 +147,10 @@ function ConstituentSection({
 }) {
   const baseManager = useContext(BaseManagerContext);
 
-  const [item, setItem] = useState<Item | null>(null);
+  // Starts with the item if it is known (see BaseManager.cached), so that a table of contents that opens is complete at once.
+  const [item, setItem] = useState<Item | null>(
+    () => baseManager?.cached(name) ?? null
+  );
 
   useEffect(() => {
     if (!baseManager) return;

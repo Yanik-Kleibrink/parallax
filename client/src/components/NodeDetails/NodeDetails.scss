@@ -5,6 +5,35 @@
 
   height: 100%;
 
+  // The table of contents next to the outline of the collapsed panel. The panel is its containing block (see NodeView.scss).
+  &__popup {
+    position: absolute;
+    top: 6rem;
+    left: calc(100% - 0.5rem);
+    z-index: 30;
+
+    width: 22rem;
+    max-height: min(44rem, 100% - 7rem);
+
+    display: flex;
+    flex-direction: column;
+
+    padding: 0.4rem 0.7rem 0;
+
+    background: white;
+    border: 1px solid $color-border;
+    border-radius: $default-padding;
+    box-shadow: 0 12px 36px rgba(0, 0, 0, 0.14);
+
+    cursor: default;
+
+    animation: node-details-popup 0.12s ease-out;
+
+    @media (prefers-reduced-motion: reduce) {
+      animation: none;
+    }
+  }
+
   // The table of contents is smaller and quieter than the text, so that it reads as navigation: main sections are bold, and deeper levels are grayer and hang on a thin line.
   &__toc {
     flex-grow: 1;
@@ -66,5 +95,12 @@
         }
       }
     }
+  }
+}
+
+@keyframes node-details-popup {
+  from {
+    opacity: 0;
+    transform: translateX(-0.4rem);
   }
 }
