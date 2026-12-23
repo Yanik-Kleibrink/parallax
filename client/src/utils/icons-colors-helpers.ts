@@ -46,11 +46,12 @@ export function articleStateToNumber(state: ArticleState): number {
 export function adjustStateColor(color: string, isInactive: boolean): string {
   if (!isInactive) return chroma(color).hex();
 
-  return chroma(color)
+  const muted = chroma(color)
     .desaturate(3) // Completely drain all hue/vibrancy
-    .brighten(-0.6) // Darken significantly so it recedes
-    .alpha(0.5) // (Optional) Softens edge contrast if your UI supports alpha hexes
-    .hex();
+    .brighten(-0.6); // Darken significantly so it recedes
+
+  // Soften it by mixing in white instead of by transparency: the map adds the color of a transparent node to its background, which turned green into white and made these nodes disappear.
+  return chroma.mix("white", muted, 0.5, "rgb").hex();
 }
 
 // Refined, cohesive palette (modern, professional tones with high contrast)
