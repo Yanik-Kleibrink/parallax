@@ -123,13 +123,19 @@
     height: 100%;
     width: 100%;
 
-    padding: 1rem;
+    // The content scrolls up to the top and bottom edge of the page. Padding there would cut it off early.
+    padding-inline: $default-padding;
 
     &__wrapper {
       height: 100%;
       overflow-y: auto;
       // Keeps positioned content (TQFs) below the window button.
       isolation: isolate;
+    }
+
+    // The gap above the text scrolls away with it.
+    .node-content-wrapper {
+      padding-block-start: $default-padding;
     }
 
     &--minimized {
