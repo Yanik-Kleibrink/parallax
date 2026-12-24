@@ -14,7 +14,7 @@ import {
   groupByView,
   type CardData,
 } from "./map-data";
-import { MapPreviews, sameKeys } from "./map-previews";
+import { MapPreviews, sameKeys, type Focus } from "./map-previews";
 
 import { useContext, useEffect, useMemo, useRef, useState } from "react";
 import { useNavigate } from "react-router";
@@ -159,14 +159,24 @@ export function GraphController({
   );
 
   useEffect(() => {
-    previews.setEmphasis({
-      related: relatedNodes,
-      matches,
-      // The page of the default node is open anyway, and the list of child items already shows the highlighted node.
-      preview: highlightNode || focusNode === defaultNode ? null : focusNode,
-      highlight: highlightNode,
-    });
-  }, [previews, relatedNodes, matches, focusNode, defaultNode, highlightNode]);
+    let focus: Focus | null = null;
+    if (emphasizedNode && relatedNodes) {
+      const shownAs = highlightNode
+        ? "highlight"
+        : emphasizedNode === defaultNode
+          ? "none"
+          : "preview";
+      focus = { key: emphasizedNode, related: relatedNodes, shownAs };
+    }
+    previews.setEmphasis({ focus, matches });
+  }, [
+    previews,
+    emphasizedNode,
+    relatedNodes,
+    matches,
+    defaultNode,
+    highlightNode,
+  ]);
 
   const flyTo = (keys: Iterable<string>) => {
     const panel = searchPanel.current;
@@ -183,9 +193,10 @@ export function GraphController({
     if (!query) {
       flownTo.current = "";
       previews.flyHome();
-    } else if (matches) {
+    } else if (matches && matches.size > 0) {
+      // Without results, the map still waits for items that have not arrived yet.
       flownTo.current = query;
-      if (matches.size > 0) flyTo(matches);
+      flyTo(matches);
     }
   });
 
@@ -199,11 +210,12 @@ export function GraphController({
       },
       clickNode: (event) => {
         setTemporaryDefaultNode(event.node);
-        setFocusNode(temporaryDefaultNode ? temporaryDefaultNode : defaultNode);
+        // On a touch screen, no other event focuses the node before.
+        setFocusNode(event.node);
       },
       clickStage: () => {
         setTemporaryDefaultNode(null);
-        setFocusNode(temporaryDefaultNode ? temporaryDefaultNode : defaultNode);
+        setFocusNode(defaultNode);
       },
       rightClickNode: (event) => {
         navigator.clipboard.writeText(event.node);
@@ -238,6 +250,7 @@ export function GraphController({
           ref={searchPanel}
           total={matches.size}
           views={views}
+          baseName={baseManager?.getName() ?? ""}
           onSelect={flyTo}
         />
       )}

@@ -7,7 +7,7 @@ import "./TagPill.scss";
 const TagIcon = getIconForFlavorReact("Tag", null);
 
 /**
- * The preview of a tag: its name and the number of items below it.
+ * The preview of a tag on the map: its name and the number of items below it.
  *
  * A tag only groups other items. It is hence smaller and plainer than the preview of an item.
  * @param title The title of the tag.

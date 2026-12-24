@@ -59,16 +59,18 @@ export function collectCards(graph: Graph, previous: CardData[]): CardData[] {
 }
 
 /**
- * The search results below one view.
+ * The search results below one view, or those that are in no view, for which key and title are null.
  */
 export type ViewResults = {
-  key: string;
-  title: StructuredContent[];
-  results: string[];
+  key: string | null;
+  title: StructuredContent[] | null;
+  results: CardData[];
 };
 
 /**
  * Prepare a text for the comparison: without accents and in lower case.
+ *
+ * Names are often typed without their accents, so "poincare" should find "Poincaré". NFD splits a letter with an accent into the letter and the accent, which is then removed.
  */
 function normalize(text: string): string {
   return text.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase();
@@ -84,7 +86,9 @@ export function findItems(cards: CardData[], query: string): Set<string> {
     cards
       .filter(({ key, kind, preview }) => {
         if (kind === "tag") return false;
-        const text = normalize(`${preview.text} ${preview.authors} ${key}`);
+        const text = normalize(
+          `${preview.searchText} ${preview.authors} ${key}`
+        );
         return words.every((word) => text.includes(word));
       })
       .map(({ key }) => key)
@@ -92,25 +96,28 @@ export function findItems(cards: CardData[], query: string): Set<string> {
 }
 
 /**
- * Group the search results by the views that contain them, with the view with the most results first.
+ * Group the search results by the views that contain them, with the view with the most results first. The results that are in no view come last.
  */
 export function groupByView(
   graph: Graph,
   cards: CardData[],
   matches: ReadonlySet<string>
 ): ViewResults[] {
-  return cards
-    .filter(
-      ({ key, flavor }) =>
-        typeof flavor !== "string" && "View" in flavor && graph.hasNode(key)
-    )
-    .map(({ key, preview }) => ({
-      key,
-      title: preview.title,
-      results: [...getNonConstituentChildren(graph, key).keys()].filter(
-        (child) => child !== key && matches.has(child)
-      ),
-    }))
-    .filter(({ results }) => results.length > 0)
-    .sort((a, b) => b.results.length - a.results.length);
+  const found = cards.filter(({ key }) => matches.has(key));
+  const rest = new Set(found);
+  const views: ViewResults[] = [];
+  for (const { key, flavor, preview } of cards) {
+    if (typeof flavor === "string" || !("View" in flavor)) continue;
+    if (!graph.hasNode(key)) continue;
+    const children = getNonConstituentChildren(graph, key);
+    const results = found.filter(
+      (card) => card.key !== key && children.has(card.key)
+    );
+    if (results.length === 0) continue;
+    results.forEach((card) => rest.delete(card));
+    views.push({ key, title: preview.title, results });
+  }
+  views.sort((a, b) => b.results.length - a.results.length);
+  if (rest.size > 0) views.push({ key: null, title: null, results: [...rest] });
+  return views;
 }

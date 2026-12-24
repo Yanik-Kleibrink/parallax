@@ -5,13 +5,11 @@ import {
   getColorForFlavor,
   getIconForFlavorReact,
   countFlavors,
-  toInlineTitle,
   getNonConstituentChildren,
   getNode,
 } from "@/utils";
 
 import { ChildStatistics } from "./ChildStatistics";
-import { TagPill } from "./TagPill";
 
 import { useContext, useEffect, useState } from "react";
 import Graph from "graphology";
@@ -70,17 +68,6 @@ export function NodePreview({
 
     return baseManager.subscribeGlobal(updateChildStatistics);
   }, [baseManager, nodeID]);
-
-  if (node && flavor === "Tag" && !collapsed) {
-    return (
-      <div className="node-preview node-preview--tag">
-        <TagPill
-          title={toInlineTitle(node.title ?? [])}
-          counts={childStatistics}
-        />
-      </div>
-    );
-  }
 
   return (
     <div

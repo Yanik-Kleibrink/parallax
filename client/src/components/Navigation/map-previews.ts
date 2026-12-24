@@ -1,3 +1,13 @@
+/**
+ * This file provides MapPreviews, the class that controls how the map is drawn and which part of it is visible. It connects three parts:
+ *
+ * - Sigma draws the icons and the lines on a canvas. MapPreviews determines their sizes, colors, and positions.
+ * - React renders the preview of each node once, as a div above the canvas (see MapCards). MapPreviews measures these divs and then moves, scales, shows, and hides them.
+ * - A web worker computes at which zoom each preview opens, and how the nodes move to make room (see preview-layout.ts). MapPreviews decides when this has to be done and applies the result.
+ *
+ * It also moves the map, e.g. to the results of a search. What is searched and focused is decided in Navigation.
+ */
+
 import {
   isLargeItem,
   type EdgeAttributes,
@@ -27,17 +37,23 @@ import type {
 type MapSigma = Sigma<NodeAttributes, EdgeAttributes, GraphAttributes>;
 
 /**
- * What distinguishes the nodes on the map at the moment.
+ * The node that the user points at, that is selected in a list, or whose page is open.
+ */
+export type Focus = {
+  key: string;
+  // The node with its parents and children. All other nodes are dimmed.
+  related: ReadonlySet<string>;
+  // What marks the node itself: its preview, which opens even if there is no room for it, a highlighted icon, or nothing, as its page is open anyway.
+  shownAs: "preview" | "highlight" | "none";
+};
+
+/**
+ * What distinguishes nodes on the map at the moment. Both can be set at the same time, as the user can point at a node during a search. The focus then determines which nodes are dimmed.
  */
 export type Emphasis = {
-  // The focused node with its parents and children. All other nodes are dimmed.
-  related: ReadonlySet<string> | null;
+  focus: Focus | null;
   // The search results. All other nodes are dimmed, unless a node is focused.
   matches: ReadonlySet<string> | null;
-  // The node whose preview is open even if there is no room for it.
-  preview: string | null;
-  // The node that is marked on the map.
-  highlight: string | null;
 };
 
 /**
@@ -76,6 +92,9 @@ const MOVE_DURATION = 400;
 const REST_DISTANCE = 0.3;
 const UNSETTLED_DISTANCE = 15;
 
+/**
+ * How long (ms) the map takes to move to other nodes.
+ */
 const FLIGHT_DURATION = 600;
 
 /**
@@ -84,35 +103,38 @@ const FLIGHT_DURATION = 600;
  * The previews are ordinary elements above the map. While the map moves, they are placed directly, without React, as this happens in every frame.
  */
 export class MapPreviews {
+  // --- What is drawn: Sigma with the icons and lines, the previews, and what is emphasized.
   sigma: MapSigma;
   cards: Map<string, PlacedCard> = new Map();
-  emphasis: Emphasis = {
-    related: null,
-    matches: null,
-    preview: null,
-    highlight: null,
-  };
+  emphasis: Emphasis = { focus: null, matches: null };
 
+  // --- The current plan, which determines when each preview opens. The offsets are how far the nodes are moved to make room. They approach those of the plan step by step, with one step per frame.
   plan: PreviewPlan | null = null;
   offsets: Record<string, Point> = {};
+  frame: number | null = null;
+
+  // --- The worker that computes the plans, and whether it is computing one.
   worker: Worker | null = null;
   planning: boolean = false;
-  // Set if the cards or the search results changed since the last plan.
+
+  // --- What the latest plan was requested for. This is compared with the current state to decide whether another plan is needed.
+  // Set if the previews or the search results changed since then.
   outdated: boolean = false;
   plannedPositions: Map<string, Point> = new Map();
+  // Whether the layout moved the nodes at that time. The plan then also depends on the previews that were open before.
+  plannedWhileMoving: boolean = false;
+  // When it was requested, and how long it took (ms).
   plannedAt: number = 0;
   planDuration: number = 0;
-  // Such a plan depends on the previews that were open before.
-  plannedWhileMoving: boolean = false;
+
+  // --- The regular check of whether the layout still moves the nodes: the positions at the last check, and how far most nodes had moved since the one before.
+  timer: ReturnType<typeof setInterval> | null = null;
   checkedPositions: Map<string, Point> = new Map();
-  // How far most nodes moved between the last two checks.
   moved: number = Infinity;
 
-  // The scale for which the sizes of the icons were last computed.
+  // --- Values that are kept because they are needed for each node in each frame: the scale for which the sizes of the icons were last computed, and the muted colors.
   appliedScale: number = 0;
   mutedColors: Map<string, string> = new Map();
-  frame: number | null = null;
-  timer: ReturnType<typeof setInterval> | null = null;
 
   constructor(sigma: MapSigma) {
     this.sigma = sigma;
@@ -131,7 +153,10 @@ export class MapPreviews {
     this.worker.onmessage = ({ data }: MessageEvent<PreviewPlan>) =>
       this.applyPlan(data);
     this.worker.onerror = (event) => {
+      // Without a worker, no further plans are requested. Previews then only open at the node that the user points at.
       console.error("Planning the previews of the map failed:", event.message);
+      this.worker?.terminate();
+      this.worker = null;
       this.planning = false;
     };
 
@@ -194,13 +219,16 @@ export class MapPreviews {
     return Number.isFinite(scale) ? scale : 0;
   }
 
+  /**
+   * Set which nodes are emphasized. As search results are allowed to cover other nodes, new ones need another plan.
+   */
   setEmphasis(emphasis: Emphasis) {
     if (!sameKeys(emphasis.matches, this.emphasis.matches)) {
       this.outdated = true;
     }
     this.emphasis = emphasis;
     this.sigma.scheduleRefresh();
-    if (this.outdated) this.updatePlan();
+    if (this.outdated) this.requestPlan();
   }
 
   /**
@@ -283,15 +311,18 @@ export class MapPreviews {
   }
 
   /**
-   * Check how far the nodes moved since the last check.
+   * Check how far the nodes moved since the last check, and request a plan if needed. This is called regularly.
    */
   checkPlan() {
     const positions = this.getGraphPositions();
     this.moved = movedDistance(this.checkedPositions, positions);
     this.checkedPositions = positions;
-    this.updatePlan();
+    this.requestPlan(positions);
   }
 
+  /**
+   * Get the positions of the nodes as the layout computed them, i.e., without the offsets.
+   */
   getGraphPositions(): Map<string, Point> {
     const positions = new Map<string, Point>();
     this.sigma.getGraph().forEachNode((key, { x, y }) => {
@@ -301,12 +332,18 @@ export class MapPreviews {
   }
 
   /**
-   * Plan the previews again if the nodes, the previews, or the search results changed, but not while the layout is still forming.
+   * Request a plan from the worker, but only if the latest one does not fit the current state anymore. The result arrives in applyPlan.
+   *
+   * This is the only place where plans are requested. It is called regularly and when the search results change. A new plan is needed
+   *
+   * - if the previews or the search results changed, or
+   * - if the layout moved the nodes. While it does, plans are made less often, and none while the map is still forming. Once it is at rest, a last one is made for the final positions.
+   *
+   * @param positions The current positions of the nodes.
    */
-  updatePlan() {
+  requestPlan(positions: Map<string, Point> = this.getGraphPositions()) {
     const { moved } = this;
     const moving = moved > REST_DISTANCE;
-    const positions = this.getGraphPositions();
 
     if (this.planning || !this.worker || this.cards.size === 0) return;
     if (!this.outdated) {
@@ -349,19 +386,35 @@ export class MapPreviews {
     });
   }
 
+  /**
+   * Get the nodes whose previews are open at the current zoom.
+   */
   getOpenCards(): Set<string> {
     return new Set(
       [...this.cards.values()].filter(({ open }) => open).map(({ key }) => key)
     );
   }
 
+  /**
+   * Take over a plan from the worker.
+   *
+   * This changes no div directly. All of them are updated in placeCards, which Sigma calls after each frame that it draws. It reads from the plan whether a preview is open, and from the offsets where its node is.
+   */
   applyPlan(plan: PreviewPlan) {
     this.planning = false;
     this.planDuration = performance.now() - this.plannedAt;
     this.plan = plan;
     this.limitZoom();
+    this.moveNodes(plan.offsets);
+  }
 
-    // Move the nodes smoothly to their new places.
+  /**
+   * Move the nodes smoothly to the places that make room for the previews.
+   *
+   * Each step changes the offsets and lets Sigma draw a frame. Sigma then asks reduceNode for the positions of the icons and calls placeCards, which moves the divs of the previews by the same offsets. Icons, lines, and previews hence always move together.
+   * @param target The offsets at the end.
+   */
+  moveNodes(target: Record<string, Point>) {
     const from = this.offsets;
     const start = performance.now();
     const step = () => {
@@ -370,7 +423,7 @@ export class MapPreviews {
         : Math.min(1, (performance.now() - start) / MOVE_DURATION);
       const share = 1 - Math.pow(1 - progress, 3);
       const offsets: Record<string, Point> = {};
-      for (const [key, { x, y }] of Object.entries(plan.offsets)) {
+      for (const [key, { x, y }] of Object.entries(target)) {
         const old = from[key] ?? { x: 0, y: 0 };
         offsets[key] = {
           x: old.x + (x - old.x) * share,
@@ -414,14 +467,22 @@ export class MapPreviews {
     return offset ? { x: x + offset.x, y: y + offset.y } : { x, y };
   }
 
+  /**
+   * Whether a node is dimmed, as others are emphasized.
+   */
   isDimmed(key: string): boolean {
-    const { related, matches } = this.emphasis;
-    if (related) return !related.has(key);
+    const { focus, matches } = this.emphasis;
+    if (focus) return !focus.related.has(key);
     return matches ? !matches.has(key) : false;
   }
 
+  /**
+   * Determine how Sigma draws the icon of a node. Sigma calls this for each node whenever it updates its data ("node reducer").
+   * @param key The node.
+   * @param data The attributes of the node in the graph, which stay unchanged.
+   */
   reduceNode(key: string, data: NodeAttributes): Partial<NodeDisplayData> {
-    const { related, matches, highlight } = this.emphasis;
+    const { focus, matches } = this.emphasis;
     const match = matches?.has(key) ?? false;
     const dimmed = this.isDimmed(key);
     const offset = this.offsets[key];
@@ -437,10 +498,15 @@ export class MapPreviews {
       ...({ image: data.image } as object),
       color: dimmed ? this.muteColor(data.color) : data.color,
       zIndex: dimmed ? 0 : data.zIndex + 1,
-      highlighted: key === highlight || (match && !related),
+      highlighted: focus
+        ? focus.shownAs === "highlight" && focus.key === key
+        : match,
     };
   }
 
+  /**
+   * Determine how Sigma draws a line: it is dimmed if one of its ends is.
+   */
   reduceEdge(key: string): Partial<EdgeDisplayData> {
     const graph = this.sigma.getGraph();
     if (!graph.hasEdge(key)) return {};
@@ -449,6 +515,9 @@ export class MapPreviews {
     return { color: dimmed ? "gray" : "black" };
   }
 
+  /**
+   * Get the color of a dimmed icon.
+   */
   muteColor(color: string): string {
     let muted = this.mutedColors.get(color);
     if (muted === undefined) {
@@ -494,7 +563,9 @@ export class MapPreviews {
   }
 
   /**
-   * Put every preview at its node.
+   * Update the divs of all previews: show those that are open, put them at their nodes, and hide the others.
+   *
+   * This is the only place where they are shown and moved. Sigma calls it after each frame, i.e., whenever the map moves or zooms and in each step of moveNodes. The left edge and the middle of a preview are placed such that its icon covers the one that Sigma drew. A CSS transform moves and scales the preview as a whole, so that the browser does not have to lay out its text again.
    */
   placeCards() {
     const scale = this.getScale();
@@ -505,7 +576,8 @@ export class MapPreviews {
 
     const { width, height } = this.sigma.getDimensions();
     const origin = this.sigma.graphToViewport({ x: 0, y: 0 });
-    const { matches, preview } = this.emphasis;
+    const { focus, matches } = this.emphasis;
+    const preview = focus?.shownAs === "preview" ? focus.key : null;
 
     this.cards.forEach((card) => {
       const { key, kind, element } = card;
@@ -552,6 +624,11 @@ export class MapPreviews {
     });
   }
 
+  /**
+   * Hide a preview.
+   * @param card The preview.
+   * @param open Whether it is open and only outside of the visible part of the map.
+   */
   hide(card: PlacedCard, open: boolean) {
     card.open = open;
     if (!card.rect) return;
@@ -629,6 +706,10 @@ export class MapPreviews {
     this.fly({ x: 0.5, y: 0.5, ratio: 1 });
   }
 
+  /**
+   * Move the map smoothly, or at once if the user prefers reduced motion.
+   * @param state The part of the map to show, as the state of Sigma's camera: x and y are its center, where 0.5 is the center of the whole map, and the ratio is its size relative to the whole map.
+   */
   fly(state: Point & { ratio: number }) {
     const camera = this.sigma.getCamera();
     if (prefersReducedMotion()) {
@@ -653,6 +734,9 @@ export function sameKeys(
   return a.size === b.size && [...a].every((key) => b.has(key));
 }
 
+/**
+ * Whether the user asked the system for less motion.
+ */
 function prefersReducedMotion(): boolean {
   return window.matchMedia("(prefers-reduced-motion: reduce)").matches;
 }
@@ -674,6 +758,9 @@ function movedDistance(
   return distances[Math.floor(distances.length * 0.9)];
 }
 
+/**
+ * Get the kind of a node, which determines the design of its preview.
+ */
 export function kindOf({
   flavor,
 }: Pick<NodeAttributes, "flavor">): PreviewKind {

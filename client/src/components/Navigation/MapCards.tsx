@@ -1,11 +1,8 @@
-import {
-  ChildStatistics,
-  StructuredContentRenderer,
-  TagPill,
-} from "@/components";
+import { ChildStatistics, StructuredContentRenderer } from "@/components";
 import { getColorForFlavor, getIconForFlavorURL } from "@/utils";
 import type { CardData } from "./map-data";
 import type { MapPreviews } from "./map-previews";
+import { TagPill } from "./TagPill";
 
 import { memo, useEffect, useLayoutEffect, useRef } from "react";
 
@@ -88,7 +85,7 @@ export const MapCards = memo(function MapCards({
     );
   }, [cards, previews]);
 
-  // The fonts of formulas are only loaded once a formula is shown.
+  // Whether a preview fits is decided with its measured size, which depends on the font. The browser loads a font only once a text needs it, such as the fonts of the formulas. Until then, it uses another one, in which the text has another width. All previews are hence measured again once fonts have been loaded.
   useEffect(() => {
     const measure = () => previews.measureAll();
     document.fonts.addEventListener("loadingdone", measure);

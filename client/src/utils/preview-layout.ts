@@ -37,7 +37,7 @@ export type PreviewPlan = {
 /**
  * The natural size (px) of the icon in a preview, and the distance of its center to the left edge of the preview.
  *
- * They have to agree with MapCards.scss and TagPill.scss.
+ * They have to agree with the constants in styles/abstracts/_map.scss.
  */
 export const CARD_ICON: Record<PreviewKind, { size: number; anchor: number }> =
   {
@@ -196,7 +196,14 @@ function iconRect(
 /**
  * Move nodes that are too close to each other apart, so that their previews fit next to each other before the map is zoomed in very far.
  *
- * The nodes move as little as possible, so the map keeps its shape. The result only depends on the nodes and not on their order.
+ * The algorithm looks at the map as it is at two fixed scales and works on the rectangles that the previews cover there:
+ *
+ * 1. At LARGE_SPREAD_SCALE, only the previews of large items are open. An icon of another node below such a preview moves up or down to its nearer edge.
+ * 2. At SPREAD_SCALE, all previews should be open. In each round, every pair of overlapping previews is pushed apart, each of the two by 30% of the overlap, and along the axis in which they overlap less, as this is the shortest way. A push can cause new overlaps with other previews, so the rounds are repeated until nothing overlaps, at most 600 times.
+ *
+ * To find the overlapping pairs quickly, the nodes are sorted by x in each round. A preview is then only compared with the next ones, up to the width of the widest preview.
+ *
+ * Nodes only move because of an overlap and only until it is gone, so the map keeps its shape. As there is no randomness, the same nodes always get the same positions.
  * @param nodes The nodes, sorted by their keys.
  * @returns The new positions.
  */
