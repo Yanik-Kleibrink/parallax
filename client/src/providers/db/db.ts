@@ -3,6 +3,7 @@
  */
 
 import type { Base, Item, ItemFreshness } from "@/models";
+import type { CachedPositions } from "@/models/cached-positions";
 
 const DB_NAME = "parallax";
 const DB_VERSION = 7;
@@ -306,49 +307,46 @@ export async function getBases(): Promise<Base[]> {
 }
 
 /**
- * Get the cached positions for a base from the indexedDB database.
- * @param base The base name to get the cached positions for.
+ * Get the cached layout for a base from the indexedDB database.
+ * @param base The base name to get the cached layout for.
+ * @returns The layout, or undefined if there is none.
  */
-export async function getCachedPositions(
+export async function getCachedLayout(
   base: string
-): Promise<[Record<string, { x: number; y: number }>, number]> {
+): Promise<Pick<Required<CachedPositions>, "positions" | "edges"> | undefined> {
   const db = await openDB();
-  return new Promise<[Record<string, { x: number; y: number }>, number]>(
-    (resolve, reject) => {
-      const request = db
-        .transaction(POSITIONS_STORE_NAME)
-        .objectStore(POSITIONS_STORE_NAME)
-        .get(base);
+  return new Promise((resolve, reject) => {
+    const request = db
+      .transaction(POSITIONS_STORE_NAME)
+      .objectStore(POSITIONS_STORE_NAME)
+      .get(base);
 
-      request.onsuccess = () => {
-        const result = request.result;
-        if (result) {
-          resolve([result.positions, result.timestamp]);
-        } else {
-          resolve([{}, 0]);
-        }
-      };
-      request.onerror = () => reject(request.error);
-    }
-  );
+    request.onsuccess = () => {
+      const result = request.result as CachedPositions | undefined;
+      resolve(
+        result && { positions: result.positions, edges: result.edges ?? [] }
+      );
+    };
+    request.onerror = () => reject(request.error);
+  });
 }
 
 /**
- * Set the cached positions for a base in the indexedDB database.
- * @param base The base name to set the cached positions for.
- * @param positions The positions to set.
+ * Set the cached layout for a base in the indexedDB database.
+ * @param base The base name to set the cached layout for.
+ * @param layout The positions of the nodes and the edges for which they were computed.
  */
-export async function setCachedPositions(
+export async function setCachedLayout(
   base: string,
-  positions: Record<string, { x: number; y: number }>
+  layout: Pick<Required<CachedPositions>, "positions" | "edges">
 ) {
   const db = await openDB();
   const tx = db.transaction(POSITIONS_STORE_NAME, "readwrite");
   tx.objectStore(POSITIONS_STORE_NAME).put({
-    base: base,
+    base,
     timestamp: Date.now(),
-    positions: positions,
-  });
+    ...layout,
+  } satisfies CachedPositions);
   return new Promise((resolve, reject) => {
     tx.oncomplete = () => resolve(true);
     tx.onerror = () => reject(tx.error);

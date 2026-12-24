@@ -9,8 +9,8 @@ import {
   addItem,
   getItem,
   getNonConstituents,
-  getCachedPositions,
-  setCachedPositions,
+  getCachedLayout,
+  setCachedLayout,
   getAllItemFreshness,
   removeItem,
   removeAllItems,
@@ -102,12 +102,9 @@ export class BaseManager {
   graphManager: GraphManager | null;
 
   /**
-   * This backup graph manager is always initialized with no position overrides.
-   *
-   * Hence it computes the "true" node positions. After 2min (when the graph should have stabilized), the graph manager is replaced with this backup graph manager.
-   * This ensures that the user always has a good graph layout to work with.
+   * Set once this manager is discarded.
    */
-  backupGraphManager: GraphManager | null;
+  disposed: boolean = false;
 
   constructor(base: Base) {
     console.info("BaseManager created for base:", base);
@@ -132,90 +129,25 @@ export class BaseManager {
     this.populateSearchableDataDefault();
 
     this.graphManager = null;
-    this.backupGraphManager = null;
 
-    this.backupGraphManager = new GraphManager();
-    // Now push all items from the database into the graph manager.
-    getNonConstituents(this.base.name)
-      .then((nonConstituents) => {
-        nonConstituents.forEach((nonConstituent) => {
-          getItem(this.base.name, nonConstituent).then((item) => {
-            this.backupGraphManager?.updateItem(item);
-          });
-        });
-      })
+    getCachedLayout(this.base.name)
       .catch((err) => {
-        console.error("Error retrieving non-constituents from database:", err);
-      });
-
-    getCachedPositions(this.base.name)
-      .then(async (result) => {
-        const [cachedPositions, timestamp] = result;
-
-        console.info(
-          "Cached positions retrieved from database:",
-          cachedPositions
-        );
-
-        this.graphManager = new GraphManager(cachedPositions);
-        this.graphManager.setCallbackFunction(
-          this.graphCallbackFunction.bind(this)
-        );
+        console.error("Error retrieving the layout from database:", err);
+        return undefined;
+      })
+      .then((layout) => {
+        if (this.disposed) return;
+        const graphManager = new GraphManager(layout);
+        this.graphManager = graphManager;
+        graphManager.setCallbackFunction(this.graphCallbackFunction.bind(this));
+        graphManager.onSettled = (settled) => {
+          setCachedLayout(this.base.name, settled).catch((err) =>
+            console.error("Error storing the layout in database:", err)
+          );
+        };
 
         // Now push all items from the database into the graph manager.
-        this.populateGraphManagerDefault(this.graphManager);
-
-        // Don't recompute these positions if they are less than 24 hours old. This is to avoid recomputing the positions too often, which can be expensive.
-        if (timestamp < Date.now() - 24 * 60 * 60 * 1000) {
-          console.info(
-            "Cached positions are older than 24 hours, recomputing positions"
-          );
-          // Create the backup graph manager
-          this.backupGraphManager?.dispose();
-          this.backupGraphManager = new GraphManager();
-          this.populateGraphManagerDefault(this.backupGraphManager);
-
-          // After 2 minutes, replace the graph manager with the backup graph manager.
-          setTimeout(
-            () => {
-              console.info(
-                "Replacing graph manager with backup graph manager after 5 minutes"
-              );
-              this.graphManager?.dispose(); // Stop the layout of the current graph manager
-              this.graphManager = this.backupGraphManager;
-              this.graphManager!.setCallbackFunction(
-                this.graphCallbackFunction.bind(this)
-              );
-
-              // Start updating the cached positions every 2 minutes.
-              // IMPORTANT: This is only done if we started from a blank graph manager.
-              setInterval(
-                () => {
-                  console.info("Updating cached positions in the database");
-                  setCachedPositions(
-                    this.base.name,
-                    this.graphManager!.getCurrentPositions()
-                  );
-                },
-                2 * 60 * 1000
-              );
-            },
-            5 * 60 * 1000
-          );
-        } else {
-          console.info(
-            "Cached positions are newer than 24 hours, reusing positions"
-          );
-        }
-      })
-      .catch(() => {
-        this.graphManager = new GraphManager();
-
-        this.graphManager.setCallbackFunction(
-          this.graphCallbackFunction.bind(this)
-        );
-
-        this.populateGraphManagerDefault(this.graphManager);
+        this.populateGraphManagerDefault(graphManager);
       });
 
     this.connect();
@@ -376,7 +308,6 @@ export class BaseManager {
                     (existingItem) => {
                       if (existingItem !== undefined) {
                         this.graphManager?.updateItem(existingItem);
-                        this.backupGraphManager?.updateItem(existingItem);
                         this.addItemToSearchableData(existingItem);
                       }
                     }
@@ -388,7 +319,6 @@ export class BaseManager {
                   removeItem(this.base.name, itemFreshness.key);
                   this.latest.delete(itemFreshness.key);
                   this.graphManager?.removeItem(itemFreshness.key);
-                  this.backupGraphManager?.removeItem(itemFreshness.key);
                   this.searchableData = this.searchableData.filter(
                     (data) => data.key !== itemFreshness.key
                   );
@@ -409,7 +339,6 @@ export class BaseManager {
         removeItem(this.base.name, item_information.Remove);
         this.latest.delete(item_information.Remove);
         this.graphManager?.removeItem(item_information.Remove);
-        this.backupGraphManager?.removeItem(item_information.Remove);
       } else if ("Update" in item_information) {
         const item = item_information.Update;
         this.requested_items.delete(item.key);
@@ -420,7 +349,6 @@ export class BaseManager {
 
         // Update the graph with the new item.
         this.graphManager?.updateItem(item);
-        this.backupGraphManager?.updateItem(item);
 
         // The subscribers cache the item again as they receive it, and without any, an older cached version must not outlive it.
         this.latest.delete(item.key);
@@ -471,6 +399,8 @@ export class BaseManager {
    * Shut down the WebSocket connection
    */
   dispose() {
+    this.disposed = true;
+    this.graphManager?.dispose();
     this.ws?.close();
   }
 
