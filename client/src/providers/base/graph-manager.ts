@@ -102,6 +102,11 @@ function hashToXY(str: string): { x: number; y: number } {
 const ROUGH_SHARE = 0.2;
 
 /**
+ * How far (in units of the graph) a new node is placed from its neighbor at most, in each direction. The layout then finds its actual place.
+ */
+const NEIGHBOR_DISTANCE = 20;
+
+/**
  * How often (ms) the client is informed of changes at most.
  */
 const CALLBACK_INTERVAL = 100;
@@ -207,14 +212,26 @@ export class GraphManager {
     if (position) {
       return { ...position };
     }
-    // Place the node next to its parent, with a small deterministic offset.
     if (near && this.graph.hasNode(near)) {
-      const { x, y } = this.graph.getNodeAttributes(near);
-      const offset = hashToXY(key);
-      return { x: x + (offset.x - 500) / 50, y: y + (offset.y - 500) / 50 };
+      return this.positionNextTo(near, key);
     }
     // Otherwise, use a hash of the key to generate a position.
     return hashToXY(key);
+  }
+
+  /**
+   * Get a position next to a node. The same key always gets the same one, and different keys mostly different ones.
+   * @param neighbor The node.
+   * @param key The key of the node to place.
+   */
+  positionNextTo(neighbor: string, key: string): { x: number; y: number } {
+    const { x, y } = this.graph.getNodeAttributes(neighbor);
+    // Between 0 and 1000.
+    const hash = hashToXY(key);
+    return {
+      x: x + (hash.x / 500 - 1) * NEIGHBOR_DISTANCE,
+      y: y + (hash.y / 500 - 1) * NEIGHBOR_DISTANCE,
+    };
   }
 
   /**
@@ -463,18 +480,6 @@ export class GraphManager {
   }
 
   /**
-   * Returns the current positions of all nodes in the graph.
-   * @returns A record mapping node keys to their x and y coordinates.
-   */
-  getCurrentPositions(): Record<string, { x: number; y: number }> {
-    const positions: Record<string, { x: number; y: number }> = {};
-    this.graph.forEachNode((nodeKey, attributes) => {
-      positions[nodeKey] = { x: attributes.x, y: attributes.y };
-    });
-    return positions;
-  }
-
-  /**
    * Returns the current graph.
    */
   async getGraph(): Promise<Graph> {
@@ -511,12 +516,7 @@ export class GraphManager {
           (other) => !waiting.has(other)
         );
         if (neighbor === undefined) return;
-        const { x, y } = this.graph.getNodeAttributes(neighbor);
-        const offset = hashToXY(key);
-        this.graph.mergeNodeAttributes(key, {
-          x: x + (offset.x - 500) / 25,
-          y: y + (offset.y - 500) / 25,
-        });
+        this.graph.mergeNodeAttributes(key, this.positionNextTo(neighbor, key));
         placed.push(key);
       });
       placed.forEach((key) => waiting.delete(key));
@@ -554,10 +554,10 @@ export class GraphManager {
         this.scheduleCallback();
         if (done) {
           this.stopLayout = null;
-          this.settle(this.describeLayout(nodes, edges, unfinished));
+          this.settle(this.createStoredLayout(nodes, edges, unfinished));
         } else if (Date.now() - stored > STORE_INTERVAL) {
           stored = Date.now();
-          this.onStore?.(this.describeLayout(nodes, edges, unfinished));
+          this.onStore?.(this.createStoredLayout(nodes, edges, unfinished));
         }
       },
       () => this.retryLayout()
@@ -565,17 +565,18 @@ export class GraphManager {
   }
 
   /**
-   * Describe the current layout, to be used in later sessions.
+   * Create the record of the current layout that is stored for later sessions.
    * @param nodes The nodes that took part in the layout.
    * @param edges The names of the edges that took part in it.
    * @param unfinished The phase with which it has to go on, or null if it is at rest.
    */
-  describeLayout(
+  createStoredLayout(
     nodes: string[],
     edges: string[],
     unfinished: LayoutPhase | null
   ): StoredLayout {
-    // Nodes that did not take part keep their places, as they may only not have arrived yet. If those places are unfinished, the nodes have to be placed anew once the others are at rest.
+    // Nodes that did not take part in the layout keep their places, as they may only not have arrived yet.
+    // There is one exception: if the last layout was unfinished and this one is at rest, their places do not fit anymore. They are then placed anew.
     const keep = unfinished !== null || this.unfinished === null;
     const positions = keep ? { ...this.settledPositions } : {};
     const others = new Set(keep ? this.settledEdges : []);

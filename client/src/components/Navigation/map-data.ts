@@ -1,8 +1,14 @@
+/**
+ * This file prepares the data of the graph for the map: what each preview shows, and which of them the search finds.
+ */
+
 import type { MiniNodeFlavor, StructuredContent } from "@/models";
 import type { Graph, NodeAttributes } from "@/providers";
 import {
+  containsWords,
   countFlavors,
   getNonConstituentChildren,
+  getQueryWords,
   type MapPreview,
   type PreviewKind,
 } from "@/utils";
@@ -68,29 +74,17 @@ export type ViewResults = {
 };
 
 /**
- * Prepare a text for the comparison: without accents and in lower case.
- *
- * Names are often typed without their accents, so "poincare" should find "Poincaré". NFD splits a letter with an accent into the letter and the accent, which is then removed.
- */
-function normalize(text: string): string {
-  return text.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase();
-}
-
-/**
- * Find the items whose title, authors, or key contain all words of the query.
+ * Find the items that match a query. Tags only group items, so they are not searched.
  */
 export function findItems(cards: CardData[], query: string): Set<string> {
-  const words = normalize(query).split(/\s+/).filter(Boolean);
+  const words = getQueryWords(query);
   if (words.length === 0) return new Set();
   return new Set(
     cards
-      .filter(({ key, kind, preview }) => {
-        if (kind === "tag") return false;
-        const text = normalize(
-          `${preview.searchText} ${preview.authors} ${key}`
-        );
-        return words.every((word) => text.includes(word));
-      })
+      .filter(
+        ({ kind, preview }) =>
+          kind !== "tag" && containsWords(preview.searchText, words)
+      )
       .map(({ key }) => key)
   );
 }
@@ -108,6 +102,7 @@ export function groupByView(
   const views: ViewResults[] = [];
   for (const { key, flavor, preview } of cards) {
     if (typeof flavor === "string" || !("View" in flavor)) continue;
+    // The graph can be ahead of the previews, which are collected from time to time.
     if (!graph.hasNode(key)) continue;
     const children = getNonConstituentChildren(graph, key);
     const results = found.filter(

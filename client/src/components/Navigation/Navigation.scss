@@ -15,9 +15,7 @@
     padding: 0.5rem 0.75rem;
 
     color: $color-error;
-    background-color: $color-content;
-    border: 1px solid $color-border;
-    border-radius: 0.75rem;
+    @include floating-box;
   }
 
   &__home {

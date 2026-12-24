@@ -23,15 +23,16 @@ function Title({ title }: { title: StructuredContent[] }) {
 
 /**
  * Lists how many search results each view has. A click on a view moves the map to its results and lists them, with links to their pages.
+ * @param summary States how many results there are.
  */
 export function MapSearch({
-  total,
+  summary,
   views,
   baseName,
   onSelect,
   ref,
 }: {
-  total: number;
+  summary: string;
   views: ViewResults[];
   baseName: string;
   onSelect: (results: string[]) => void;
@@ -42,11 +43,7 @@ export function MapSearch({
 
   return (
     <div className="map-search" ref={ref}>
-      <div className="map-search__total">
-        {total === 0
-          ? "No matches"
-          : `${total} ${total === 1 ? "match" : "matches"}`}
-      </div>
+      <div className="map-search__total">{summary}</div>
       {views.map(({ key, title, results }) => (
         <div key={key ?? ""}>
           <button

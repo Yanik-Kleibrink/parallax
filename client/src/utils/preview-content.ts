@@ -5,6 +5,7 @@
  */
 
 import type { CitationType, Item, StructuredContent, Tag } from "@/models";
+import { getSearchText, shortenAuthors } from "./search-text";
 
 /**
  * What the preview of a node on the map shows. It is stored in the graph, so that the map does not have to load each item again.
@@ -12,12 +13,10 @@ import type { CitationType, Item, StructuredContent, Tag } from "@/models";
 export type MapPreview = {
   title: StructuredContent[];
   subtype: CitationType | null;
-  // The title as the search sees it (see toSearchText). It is never shown.
+  // The text by which the search finds the item (see getSearchText). It is empty for tags, which are not searched.
   searchText: string;
   // The line below the title: the surnames of the authors, or the place and date of a discussion.
   detail: string | null;
-  // All authors, for the search.
-  authors: string;
 };
 
 /**
@@ -32,63 +31,11 @@ function toInlineTitle(title: StructuredContent[]): StructuredContent[] {
 }
 
 /**
- * Get the text by which the search on the map finds a title.
- *
- * In contrast to convertToString, it contains the characters of the formulas, so that "K3" finds a title with a formula of this kind. It is only meant for the search: the previews show the title itself, whose formulas contain MathML for screen readers.
- */
-function toSearchText(content: StructuredContent[]): string {
-  return content
-    .map((c) => {
-      if ("Text" in c) return c.Text;
-      if ("Paragraph" in c) return toSearchText(c.Paragraph.content);
-      if ("Bold" in c) return toSearchText(c.Bold);
-      if ("Italic" in c) return toSearchText(c.Italic);
-      if ("LaTeX" in c) {
-        // KaTeX adds the formula a second time for screen readers.
-        return c.LaTeX.html
-          .replace(/<math[\s\S]*?<\/math>/g, "")
-          .replace(/<[^>]*>/g, "")
-          .replace(/&[a-z#0-9]+;/gi, "x");
-      }
-      return "";
-    })
-    .join("")
-    .replace(/\s+/g, " ")
-    .trim();
-}
-
-/**
- * Get the surname of an author given as "first name last name", including particles such as "van" or "Le".
- */
-function surname(author: string): string {
-  const words = author.trim().split(/\s+/);
-  let first = words.length - 1;
-  while (
-    first > 0 &&
-    (/^\p{Ll}/u.test(words[first - 1]) ||
-      // The first word can also be a first name.
-      (first > 1 && /^(Le|La|De|Van|Von|Di)$/.test(words[first - 1])))
-  ) {
-    first--;
-  }
-  return words.slice(first).join(" ");
-}
-
-/**
- * Get the surnames of the authors. From four authors on, only the first one is named.
- */
-function shortAuthors(authors: string[]): string | null {
-  if (authors.length === 0) return null;
-  if (authors.length > 3) return `${surname(authors[0])} et al.`;
-  return authors.map(surname).join(", ");
-}
-
-/**
  * Get what the preview of an item shows.
  */
 export function previewOfItem(item: Item): MapPreview {
   const citation = item.citation_information;
-  const authors = citation?.authors.join(", ") ?? "";
+  const searchText = getSearchText(item.key, item);
 
   // A discussion has no title and is recognized by its participants.
   if (
@@ -100,33 +47,29 @@ export function previewOfItem(item: Item): MapPreview {
       .map((part) => `${part + 1}.`)
       .join("");
     return {
-      title: [{ Text: authors }],
+      title: [{ Text: citation.authors.join(", ") }],
       subtype: citation.subtype,
-      searchText: authors,
+      searchText,
       detail: `${citation.location} (${date}${citation.year ?? ""})`,
-      authors,
     };
   }
 
-  const title = toInlineTitle(item.title ?? [{ Text: item.key }]);
   return {
-    title,
+    title: toInlineTitle(item.title ?? [{ Text: item.key }]),
     subtype: citation?.subtype ?? null,
-    searchText: toSearchText(title),
-    detail: citation ? shortAuthors(citation.authors) : null,
-    authors,
+    searchText,
+    detail: citation ? shortenAuthors(citation.authors) : null,
   };
 }
 
 /**
- * Get what the preview of a tag shows. The search does not look for tags.
+ * Get what the preview of a tag shows.
  */
 export function previewOfTag(tag: Tag): MapPreview {
   return {
     title: toInlineTitle(tag.title),
     subtype: null,
-    searchText: toSearchText(tag.title),
+    searchText: "",
     detail: null,
-    authors: "",
   };
 }

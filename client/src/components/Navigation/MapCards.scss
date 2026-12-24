@@ -7,7 +7,7 @@
   pointer-events: none;
 }
 
-// The size and the position are set by MapPreviews, which scales the preview as a whole. The constants are in abstracts/_map.scss.
+// The size and the position are set by MapPreviews, which scales the preview as a whole. The design is defined in abstracts/_map.scss.
 .map-card {
   display: none;
   position: absolute;
@@ -16,8 +16,8 @@
   width: max-content;
   transform-origin: 0 0;
 
-  font-size: $map-card-font-size;
-  line-height: $map-card-line-height;
+  font-size: $map-font-size;
+  line-height: $map-line-height;
 
   &[data-match] {
     z-index: 1;
@@ -29,16 +29,18 @@
 
   &--item {
     background-color: $color-content;
-    border: $map-card-border-width solid $map-color-border;
-    border-radius: $map-card-border-radius;
+    border: 1px solid $color-border-light;
+    border-radius: $map-border-radius;
   }
 
   &--item[data-focused] {
-    box-shadow: $map-card-shadow;
+    box-shadow: $map-shadow;
   }
 
   &--tag[data-focused] .tag-pill {
-    box-shadow: $map-tag-outline, $map-tag-shadow;
+    box-shadow:
+      0 0 0 2px $color-content,
+      $map-shadow;
   }
 
   // Only the content is dimmed, as the lines of the map would otherwise shine through.
@@ -52,15 +54,15 @@
   &__content {
     display: flex;
     align-items: center;
-    gap: $map-card-gap;
+    gap: $map-gap;
 
-    padding: $map-card-padding;
+    padding: $map-padding;
   }
 
   &__icon {
     flex: none;
-    width: $map-card-icon-size;
-    height: $map-card-icon-size;
+    width: $map-icon-size;
+    height: $map-icon-size;
 
     mask-size: contain;
     mask-repeat: no-repeat;
@@ -70,32 +72,22 @@
   &__text {
     display: flex;
     flex-direction: column;
-    gap: $map-card-line-gap;
 
-    max-width: $map-card-text-width;
+    max-width: $map-text-width;
 
     // The width is set to the one of the longest line, so nothing may wrap differently then.
     box-sizing: content-box;
 
     & .child-statistics {
       justify-content: flex-start;
-      gap: $map-card-count-gap;
-      margin-block-start: $map-card-count-margin;
 
       // As wide as the row, which is measured.
       width: auto;
-
-      &__item {
-        padding: $map-card-count-padding;
-        font-size: $map-card-count-size;
-      }
     }
   }
 
   &__title {
-    font-size: $map-card-title-size;
     font-weight: 600;
-    line-height: $map-card-title-line-height;
     text-wrap: balance;
     overflow-wrap: break-word;
 
@@ -106,39 +98,38 @@
   }
 
   &__detail {
-    font-size: $map-card-detail-size;
-    line-height: $map-card-detail-line-height;
-    color: $map-color-detail;
+    font-size: $map-font-size-small;
+    color: $color-text-secondary;
   }
 }
 
 // A preview unfolds from its icon, which itself does not move.
 @media (prefers-reduced-motion: no-preference) {
   .map-card[data-opening] {
-    animation: map-card-unfold $map-unfold-duration
-      cubic-bezier(0.2, 0.8, 0.2, 1);
+    animation: map-card-unfold $default_animation_length $default-easing;
 
     & .map-card__text,
     & .tag-pill__title,
     & .tag-pill__count {
-      animation: map-card-text $map-unfold-duration ease-out;
+      animation: map-card-text $default_animation_length $default-easing;
     }
   }
 }
 
 @keyframes map-card-unfold {
   from {
-    clip-path: $map-unfold-icon-area;
+    // About the area of the icon.
+    clip-path: inset(12% 76% 12% 2% round $map-border-radius);
   }
 
   to {
-    clip-path: $map-unfold-full-area;
+    clip-path: inset(0 round $map-border-radius);
   }
 }
 
 @keyframes map-card-text {
   from {
     opacity: 0;
-    translate: $map-unfold-text-shift 0;
+    translate: (-$map-gap) 0;
   }
 }

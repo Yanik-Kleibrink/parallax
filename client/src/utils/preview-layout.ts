@@ -43,7 +43,7 @@ export const CARD_ICON: Record<PreviewKind, { size: number; anchor: number }> =
   {
     large: { size: 40, anchor: 31 },
     reference: { size: 40, anchor: 31 },
-    tag: { size: 20, anchor: 22 },
+    tag: { size: 20, anchor: 20 },
   };
 
 /**

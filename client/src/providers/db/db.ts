@@ -336,7 +336,16 @@ export async function getCachedLayout(
 }
 
 /**
- * Set the cached layout for a base in the indexedDB database. Nothing is stored if the base was removed in the meantime.
+ * Whether a stored layout is finished, but not the new one, although that does not take further edges into account.
+ */
+function isBetter(stored: CachedPositions, layout: StoredLayout): boolean {
+  if (stored.unfinished !== null || layout.unfinished === null) return false;
+  const edges = new Set(stored.edges);
+  return layout.edges.every((edge) => edges.has(edge));
+}
+
+/**
+ * Set the cached layout for a base in the indexedDB database. Nothing is stored if the base was removed in the meantime, or if there is a better layout, e.g. from another window.
  * @param base The base name to set the cached layout for.
  * @param layout The layout.
  */
@@ -346,10 +355,15 @@ export async function setCachedLayout(base: string, layout: StoredLayout) {
     [BASES_STORE_NAME, POSITIONS_STORE_NAME],
     "readwrite"
   );
-  const request = tx.objectStore(BASES_STORE_NAME).getKey(base);
-  request.onsuccess = () => {
-    if (request.result === undefined) return;
-    tx.objectStore(POSITIONS_STORE_NAME).put({
+  const positions = tx.objectStore(POSITIONS_STORE_NAME);
+  const baseRequest = tx.objectStore(BASES_STORE_NAME).getKey(base);
+  const storedRequest = positions.get(base);
+  // The requests are answered in their order, so both results are known here.
+  storedRequest.onsuccess = () => {
+    if (baseRequest.result === undefined) return;
+    const stored = storedRequest.result as CachedPositions | undefined;
+    if (stored && isBetter(stored, layout)) return;
+    positions.put({
       base,
       timestamp: Date.now(),
       ...layout,

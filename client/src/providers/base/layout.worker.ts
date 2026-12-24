@@ -1,6 +1,7 @@
 import iterate from "graphology-layout-forceatlas2/iterate";
 
 import type { LayoutPhase } from "@/models/cached-positions";
+import { mostlyBelow } from "@/utils/percentile";
 import type { LayoutProgress, LayoutRequest } from "./layout";
 
 /**
@@ -36,7 +37,7 @@ const MAX_PHASE_DURATION = 300000;
 const PROGRESS_INTERVAL = 100;
 
 /**
- * Get the 90th percentile of the distances that the given nodes moved.
+ * Get how far most of the given nodes moved.
  */
 function movedDistance(
   nodes: number[],
@@ -48,8 +49,7 @@ function movedDistance(
     const i = node * VALUES_PER_NODE;
     return Math.hypot(after[i] - before[i], after[i + 1] - before[i + 1]);
   });
-  distances.sort((a, b) => a - b);
-  return distances[Math.floor(distances.length * 0.9)];
+  return mostlyBelow(distances);
 }
 
 /**

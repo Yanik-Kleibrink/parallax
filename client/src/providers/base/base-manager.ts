@@ -16,6 +16,7 @@ import {
   removeAllItems,
   connectedToBase,
 } from "@/providers/db";
+import type { StoredLayout } from "@/models/cached-positions";
 import { convertToString, debounce } from "@/utils";
 import { GraphManager, type Graph } from "./graph-manager";
 
@@ -130,27 +131,39 @@ export class BaseManager {
 
     this.graphManager = null;
 
-    getCachedLayout(this.base.name)
-      .catch((err) => {
-        console.error("Error retrieving the layout from database:", err);
-        return undefined;
-      })
-      .then((layout) => {
-        if (this.disposed) return;
-        const graphManager = new GraphManager(layout);
-        this.graphManager = graphManager;
-        graphManager.setCallbackFunction(this.graphCallbackFunction.bind(this));
-        graphManager.onStore = (layout) => {
-          setCachedLayout(this.base.name, layout).catch((err) =>
-            console.error("Error storing the layout in database:", err)
-          );
-        };
-
-        // Now push all items from the database into the graph manager.
-        this.populateGraphManagerDefault(graphManager);
-      });
+    this.startGraphManager();
 
     this.connect();
+  }
+
+  /**
+   * Create the graph manager with the stored layout, and store the layouts that it computes.
+   */
+  async startGraphManager() {
+    let stored: StoredLayout | undefined;
+    let readable = true;
+    try {
+      stored = await getCachedLayout(this.base.name);
+    } catch (err) {
+      console.error("Error retrieving the layout from database:", err);
+      readable = false;
+    }
+    if (this.disposed) return;
+
+    const graphManager = new GraphManager(stored);
+    this.graphManager = graphManager;
+    graphManager.setCallbackFunction(this.graphCallbackFunction.bind(this));
+    // If there is a stored layout that could not be read, it must not be replaced. The layout then only lasts for this session.
+    if (readable) {
+      graphManager.onStore = (layout) => {
+        setCachedLayout(this.base.name, layout).catch((err) =>
+          console.error("Error storing the layout in database:", err)
+        );
+      };
+    }
+
+    // Now push all items from the database into the graph manager.
+    this.populateGraphManagerDefault(graphManager);
   }
 
   /**

@@ -38,7 +38,7 @@
     transform: translateX(50%);
 
     padding: 0.5rem 1rem;
-    height: 3rem;
+    height: $map-search-field-height;
     z-index: 20;
 
     display: flex;
@@ -46,7 +46,7 @@
     gap: 0.5rem;
 
     background-color: white;
-    width: min(50ch, calc(100% - 2 * $default-padding));
+    width: min($map-search-width, calc(100% - 2 * $default-padding));
 
     border-radius: 1.5rem;
     border-style: solid;

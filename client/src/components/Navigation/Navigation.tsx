@@ -153,6 +153,14 @@ export function GraphController({
     return new Set(similar.keys.filter((key) => known.has(key)));
   }, [query, cards, similar]);
 
+  let summary = "";
+  if (matches) {
+    summary =
+      matches.size === 0
+        ? "No matches"
+        : `${matches.size} ${matches.size === 1 ? "match" : "matches"}`;
+  }
+
   const views = useMemo(
     () => (matches ? groupByView(sigma.getGraph(), cards, matches) : []),
     [sigma, cards, matches]
@@ -242,13 +250,12 @@ export function GraphController({
     <>
       <MapCards cards={cards} previews={previews} />
       <div className="visually-hidden" role="status">
-        {matches &&
-          (matches.size === 1 ? "1 match" : `${matches.size} matches`)}
+        {summary}
       </div>
       {matches && (
         <MapSearch
           ref={searchPanel}
-          total={matches.size}
+          summary={summary}
           views={views}
           baseName={baseManager?.getName() ?? ""}
           onSelect={flyTo}

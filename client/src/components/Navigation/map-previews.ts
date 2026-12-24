@@ -26,6 +26,7 @@ import {
   type PreviewNode,
   type PreviewPlan,
 } from "@/utils";
+import { mostlyBelow } from "@/utils/percentile";
 
 import type Sigma from "sigma";
 import type {
@@ -742,7 +743,7 @@ function prefersReducedMotion(): boolean {
 }
 
 /**
- * Get the 90th percentile of the distances that the nodes moved, or infinity if there were none before.
+ * Get how far most nodes moved, or infinity if there were none before.
  */
 function movedDistance(
   before: Map<string, Point>,
@@ -754,8 +755,7 @@ function movedDistance(
     if (old) distances.push(Math.hypot(x - old.x, y - old.y));
   });
   if (distances.length === 0) return Infinity;
-  distances.sort((a, b) => a - b);
-  return distances[Math.floor(distances.length * 0.9)];
+  return mostlyBelow(distances);
 }
 
 /**

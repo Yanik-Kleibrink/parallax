@@ -2,10 +2,14 @@ import { StructuredContentRenderer } from "@/components";
 import type { Item, Tag } from "@/models";
 import { BaseManagerContext } from "@/providers";
 import {
+  containsWords,
   convertToString,
   getColorForFlavor,
   getIconForFlavorReact,
   getNode,
+  getQueryWords,
+  getSearchText,
+  shortenAuthors,
 } from "@/utils";
 
 import {
@@ -151,41 +155,6 @@ function entryIDs(groups: Group[], folded: Set<string>): string[] {
  */
 function entryKey(entryID: string): string {
   return entryID.slice(entryID.lastIndexOf("/") + 1);
-}
-
-/**
- * Bring a text into the form in which the filter compares it: lower case and without accents.
- */
-function normalize(text: string): string {
-  return text
-    .normalize("NFD")
-    .replace(/\p{Diacritic}/gu, "")
-    .toLowerCase();
-}
-
-/**
- * Get the text of an item that the filter searches: its key, title, authors, and year.
- */
-function searchText(key: string, item: Item | undefined): string {
-  const citation = item?.citation_information;
-  return normalize(
-    [
-      key,
-      item?.title ? convertToString(item.title) : "",
-      citation?.title,
-      ...(citation?.authors ?? []),
-      citation?.year,
-    ].join(" ")
-  );
-}
-
-/**
- * Get the last name from a name of the form "First Last" or "Last, First".
- */
-function lastName(author: string): string {
-  return author.includes(",")
-    ? author.split(",")[0].trim()
-    : (author.trim().split(/\s+/).pop() ?? "");
 }
 
 /**
@@ -454,11 +423,10 @@ function ItemListPanel({
 
   // Every word of the filter has to occur, in any order.
   const groupsFor = (query: string) => {
-    const words = normalize(query).split(/\s+/).filter(Boolean);
+    const words = getQueryWords(query);
     return toGroups(parentID, tags, (key) => {
       if (words.length === 0) return true;
-      const text = searchText(key, items.get(key));
-      return words.every((word) => text.includes(word));
+      return containsWords(getSearchText(key, items.get(key)), words);
     });
   };
   const filtering = query.trim() !== "";
@@ -853,10 +821,7 @@ const ItemEntry = memo(function ItemEntry({
           />
         ))
       : citation?.title || itemKey;
-    names =
-      authors.length > 3
-        ? `${lastName(authors[0])} et al.`
-        : authors.map(lastName).join(", ");
+    names = shortenAuthors(authors);
     date = citation?.year ?? "";
     tooltip = [
       citation?.title ||

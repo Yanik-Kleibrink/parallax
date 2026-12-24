@@ -1,62 +1,18 @@
-@use "colors" as *;
-
-// The design of the previews on the map (see MapCards.scss and TagPill.scss).
+// The design that the previews of items and tags on the map share (see MapCards.scss and TagPill.scss).
 //
 // All lengths are in px, as MapPreviews scales a preview as a whole. The icon has to lie exactly on the one of the map: if you change its size, the padding on its left, or the border, adapt CARD_ICON in preview-layout.ts.
 
-// Colors
-$map-color-border: rgba(0, 0, 0, 0.1);
-$map-color-tag: #eceef0;
-$map-color-tag-title: #374151;
-$map-color-detail: #6b7280;
-$map-color-hover: rgba(0, 0, 0, 0.05);
+$map-icon-size: 40px;
+$map-icon-size-small: 20px;
+
+$map-font-size: 15px;
+$map-font-size-small: 12px;
+$map-line-height: 1.3;
+
+$map-text-width: 225px;
+$map-gap: 8px;
+$map-padding: 8px 14px 8px 10px;
+
+$map-border-radius: 14px;
+$map-shadow: 0 8px 24px rgba(0, 0, 0, 0.14);
 $map-dimmed-opacity: 0.3;
-
-// The preview of an item
-$map-card-icon-size: 40px;
-$map-card-padding: 7px 14px 7px 10px;
-$map-card-gap: 10px;
-$map-card-border-width: 1px;
-$map-card-border-radius: 13px;
-$map-card-text-width: 225px;
-$map-card-font-size: 16px;
-$map-card-line-height: 1.5;
-$map-card-line-gap: 1px;
-$map-card-title-size: 15px;
-$map-card-title-line-height: 1.28;
-$map-card-detail-size: 12.5px;
-$map-card-detail-line-height: 1.35;
-$map-card-shadow: 0 10px 30px rgba(0, 0, 0, 0.12);
-
-// The numbers of children in the preview of an item
-$map-card-count-gap: 6px;
-$map-card-count-margin: 3px;
-$map-card-count-padding: 3px 8px;
-$map-card-count-size: 12px;
-
-// The preview of a tag
-$map-tag-icon-size: 20px;
-$map-tag-padding: 6px 14px 6px 12px;
-$map-tag-gap: 8px;
-$map-tag-height: 36px;
-$map-tag-max-width: 400px;
-$map-tag-title-size: 15px;
-$map-tag-title-line-height: 1.3;
-$map-tag-count-size: 13px;
-$map-tag-shadow: 0 8px 22px rgba(0, 0, 0, 0.15);
-// The gap between the pill and the lines of the map.
-$map-tag-outline: 0 0 0 2px $color-content;
-
-// How a preview unfolds from its icon
-$map-unfold-duration: 0.26s;
-$map-unfold-icon-area: inset(12% 76% 12% 2% round 16px);
-$map-unfold-full-area: inset(0 round 16px);
-$map-unfold-text-shift: -14px;
-
-// The list of search results
-$map-search-padding: 0.375rem;
-$map-search-entry-padding: 0.4rem 0.625rem;
-$map-search-gap: 0.625rem;
-$map-search-icon-size: 1rem;
-$map-search-border-radius: 1rem;
-$map-search-entry-border-radius: 0.55rem;
