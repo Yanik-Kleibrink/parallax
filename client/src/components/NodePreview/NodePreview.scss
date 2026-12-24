@@ -41,36 +41,8 @@
     }
   }
 
-  // The number of children of each flavor, each in a light tint of the flavor's color (as the blocks in the text), so that the row does not outweigh the title.
-  &__statistics {
+  &--tag {
     display: flex;
-    flex-wrap: wrap;
-    gap: 0.375rem;
-    align-items: center;
     justify-content: center;
-    width: 100%;
-    margin-block-start: 0.25rem;
-
-    &__item {
-      display: inline-flex;
-      align-items: center;
-      gap: 0.3rem;
-
-      padding: 0.2rem 0.5rem;
-      border-radius: 999px;
-
-      font-size: 0.75rem;
-      font-weight: 600;
-      font-variant-numeric: tabular-nums;
-      line-height: 1;
-
-      color: color-mix(in oklab, var(--accent) 80%, black);
-      background: color-mix(in oklab, white 88%, var(--accent));
-
-      &__icon {
-        height: 0.8rem;
-        width: 0.8rem;
-      }
-    }
   }
 }

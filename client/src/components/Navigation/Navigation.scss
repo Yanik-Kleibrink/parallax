@@ -3,21 +3,19 @@
   width: 100%;
   position: relative;
 
-  &__focus-node {
-    --_padding-inline: 1rem;
-    width: min(40ch, calc(100% - 2 * var(--_padding-inline)));
+  container: navigation / inline-size;
+
+  &__home {
     position: absolute;
+    right: $default-padding;
+    bottom: $default-padding;
+    z-index: 20;
+  }
+}
 
-    bottom: 1rem;
-    right: 50%;
-    transform: translateX(50%);
-    // Above the list of child items (see ItemList.scss). It must not move up with the list, as it would then open under the pointer, which would leave the node.
-    z-index: 22;
-
-    background-color: white;
-
-    padding: 1rem;
-    border: 1px solid rgba(0, 0, 0, 0.1);
-    border-radius: 1rem;
+// There, the search field needs the room.
+@container navigation (max-width: 45rem) {
+  .navigation__home {
+    display: none;
   }
 }

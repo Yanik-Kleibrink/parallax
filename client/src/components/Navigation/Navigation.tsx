@@ -5,39 +5,46 @@ import {
   type EdgeAttributes,
   type GraphAttributes,
 } from "@/providers";
+import { getNonConstituentParents, getNonConstituentChildren } from "@/utils";
+import { MapCards } from "./MapCards";
+import { MapSearch } from "./MapSearch";
 import {
-  getNonConstituentParents,
-  getNonConstituentChildren,
-  adjustStateColor,
-} from "@/utils";
-import { NodePreview } from "@/components";
-import type { ItemFlavor } from "@/models";
+  collectCards,
+  findItems,
+  groupByView,
+  type CardData,
+} from "./map-data";
+import { MapPreviews, sameKeys } from "./map-previews";
 
-import { useContext } from "react";
-import { useEffect, useState } from "react";
+import { useContext, useEffect, useMemo, useRef, useState } from "react";
 import { useNavigate } from "react-router";
+import { ArrowsFullscreen } from "react-bootstrap-icons";
 
-import type { NodeDisplayData, EdgeDisplayData } from "sigma/types";
-import {
-  SigmaContainer,
-  useRegisterEvents,
-  useSetSettings,
-} from "@react-sigma/core";
+import { SigmaContainer, useRegisterEvents, useSigma } from "@react-sigma/core";
 import "@react-sigma/core/lib/style.css";
-import Sigma from "sigma";
 import { createNodeImageProgram } from "@sigma/node-image";
-import { DEFAULT_SETTINGS } from "sigma/settings";
 import type { Settings } from "sigma/settings";
 
 import "./Navigation.scss";
 
 const sigmaStyle = { height: "100%", width: "100%" };
 
-// Component that loads the graph
+/**
+ * How long (ms) the search waits for further input before the map moves.
+ */
+const SEARCH_DELAY = 220;
+
+/**
+ * How often (ms) the previews are updated while items arrive.
+ */
+const CARDS_INTERVAL = 300;
+
+/**
+ * The content of the map: loads the graph and handles the events, the search, and the previews.
+ */
 export function GraphController({
   defaultNode,
   searchQuery,
-  sigma,
   focusNode,
   highlightNode,
   temporaryDefaultNode,
@@ -45,121 +52,140 @@ export function GraphController({
   setTemporaryDefaultNode,
 }: {
   defaultNode: string | null;
-  searchQuery?: string;
-  sigma: Sigma<NodeAttributes, EdgeAttributes, GraphAttributes> | null;
+  searchQuery: string;
   focusNode: string | null;
   highlightNode: string | null;
   temporaryDefaultNode: string | null;
   setFocusNode: (node: string | null) => void;
   setTemporaryDefaultNode: (node: string | null) => void;
 }) {
-  const [parentsFocusNode, setParentsFocusNode] = useState<
-    Map<string, ItemFlavor>
-  >(new Map());
-  const [childrenFocusNode, setChildrenFocusNode] = useState<
-    Map<string, ItemFlavor>
-  >(new Map());
-  const [searchQueryNodes, setSearchQueryNodes] = useState<Array<string>>([]);
+  const sigma = useSigma<NodeAttributes, EdgeAttributes, GraphAttributes>();
+  const previews = useMemo(() => new MapPreviews(sigma), [sigma]);
 
-  const registerEvents = useRegisterEvents();
-  const setSettings = useSetSettings();
+  const [cards, setCards] = useState<CardData[]>([]);
+  const [relatedNodes, setRelatedNodes] = useState<ReadonlySet<string> | null>(
+    null
+  );
+  const [query, setQuery] = useState<string>("");
+  const [similar, setSimilar] = useState<{
+    query: string;
+    keys: string[];
+  } | null>(null);
+  const searchPanel = useRef<HTMLDivElement>(null);
+  const flownTo = useRef<string>("");
+
+  const registerEvents = useRegisterEvents<
+    NodeAttributes,
+    EdgeAttributes,
+    GraphAttributes
+  >();
   const baseManager = useContext(BaseManagerContext);
   const navigate = useNavigate();
+
+  const emphasizedNode = highlightNode ?? focusNode;
+
+  useEffect(() => previews.attach(), [previews]);
 
   // We directly use the setGraph method of sigma as this does not copy the graph but replaces it.
   // This is important for ensuring that event listeners are not lost when the graph is updated.
   // In particular, there is no flickering when a node is hovered on and the graph is updated.
   useEffect(() => {
     if (!baseManager) return;
-    const updateGraph = (graph: Graph) => {
-      if (!sigma) return;
-
+    let timeout: ReturnType<typeof setTimeout> | null = null;
+    let latest: Graph | null = null;
+    const unsubscribe = baseManager.subscribeGlobal((graph: Graph) => {
       sigma.setGraph(graph);
-
-      let parentsFocusNode = new Map<string, ItemFlavor>();
-      let childrenFocusNode = new Map<string, ItemFlavor>();
-      if (focusNode && graph.hasNode(focusNode)) {
-        parentsFocusNode = getNonConstituentParents(graph, focusNode);
-        childrenFocusNode = getNonConstituentChildren(graph, focusNode);
-      }
-      setParentsFocusNode(parentsFocusNode);
-      setChildrenFocusNode(childrenFocusNode);
-    };
-    return baseManager.subscribeGlobal(updateGraph);
-  }, [sigma, focusNode, baseManager]);
-
-  useEffect(() => {
-    if (!sigma) return;
-
-    const graph = sigma.getGraph();
-
-    const checkNodeNonEmphasis = (node: string) => {
-      // Search is not used when a defaultNode is set.
-      // A listed item can be missing from the graph, e.g. once its file is deleted. Nothing is related to it, so nothing is dimmed.
-      if (focusNode && graph.hasNode(focusNode)) {
-        if (!childrenFocusNode.has(node) && !parentsFocusNode.has(node)) {
-          return true;
-        }
-        return false;
-      } else if (searchQuery && searchQuery != "") {
-        return !searchQueryNodes.includes(node);
-      }
-      return false;
-    };
-
-    setSettings({
-      nodeReducer: (node: string, data: Partial<NodeDisplayData>) => {
-        const res: Partial<NodeDisplayData> = { ...data };
-        if (node === highlightNode) res.highlighted = true;
-
-        if (checkNodeNonEmphasis(node)) {
-          res.color = adjustStateColor(data.color!, true);
-          // Ensure you don't multiply undefined by 100
-          res.zIndex = data.zIndex ? data.zIndex * 100 : 0;
-        } else {
-          if (!focusNode && searchQuery && searchQuery != "") {
-            res.highlighted = true;
-          }
-        }
-
-        return res;
-      },
-      edgeReducer: (edge: string, data: Partial<EdgeDisplayData>) => {
-        const res: Partial<EdgeDisplayData> = { ...data };
-        try {
-          // Note that this can produce an edge not found error as the graph
-          // in this function might be stale.
-          const source = graph.source(edge);
-          const target = graph.target(edge);
-
-          if (checkNodeNonEmphasis(source) || checkNodeNonEmphasis(target)) {
-            res.color = "gray";
-          } else {
-            res.color = "black";
-          }
-        } catch (error) {
-          console.warn("Error in edgeReducer:", error);
-        }
-
-        return res;
-      },
+      latest = graph;
+      timeout ??= setTimeout(() => {
+        timeout = null;
+        setCards((previous) => collectCards(latest!, previous));
+      }, CARDS_INTERVAL);
     });
-  }, [
-    sigma,
-    searchQueryNodes,
-    childrenFocusNode,
-    parentsFocusNode,
-    focusNode,
-    highlightNode,
-    defaultNode,
-    searchQuery,
-    setSettings,
-  ]);
+    return () => {
+      unsubscribe();
+      if (timeout) clearTimeout(timeout);
+    };
+  }, [sigma, baseManager]);
+
+  // The parents and children of the emphasized node.
+  useEffect(() => {
+    if (!baseManager) return;
+    return baseManager.subscribeGlobal((graph: Graph) => {
+      // A listed item can be missing from the graph, e.g. once its file is deleted. Nothing is related to it, so nothing is dimmed.
+      const related =
+        emphasizedNode && graph.hasNode(emphasizedNode)
+          ? new Set([
+              ...getNonConstituentParents(graph, emphasizedNode).keys(),
+              ...getNonConstituentChildren(graph, emphasizedNode).keys(),
+            ])
+          : null;
+      setRelatedNodes((previous) =>
+        sameKeys(previous, related) ? previous : related
+      );
+    });
+  }, [emphasizedNode, baseManager]);
 
   useEffect(() => {
-    if (!searchQuery || !baseManager) return;
-    return baseManager.subscribeSearch(searchQuery, setSearchQueryNodes);
-  }, [searchQuery, baseManager]);
+    const trimmed = searchQuery.trim();
+    const timeout = setTimeout(
+      () => setQuery(trimmed),
+      trimmed ? SEARCH_DELAY : 0
+    );
+    return () => clearTimeout(timeout);
+  }, [searchQuery]);
+
+  useEffect(() => {
+    if (!query || !baseManager) return;
+    return baseManager.subscribeSearch(query, (keys) =>
+      setSimilar({ query, keys })
+    );
+  }, [query, baseManager]);
+
+  // The items that contain the query, or, if there are none, similar ones. Null without a search or while it is not known yet.
+  const matches = useMemo(() => {
+    if (!query || cards.length === 0) return null;
+    const exact = findItems(cards, query);
+    if (exact.size > 0) return exact;
+    if (similar?.query !== query) return null;
+    const known = new Set(cards.map(({ key }) => key));
+    return new Set(similar.keys.filter((key) => known.has(key)));
+  }, [query, cards, similar]);
+
+  const views = useMemo(
+    () => (matches ? groupByView(sigma.getGraph(), cards, matches) : []),
+    [sigma, cards, matches]
+  );
+
+  useEffect(() => {
+    previews.setEmphasis({
+      related: relatedNodes,
+      matches,
+      // The page of the default node is open anyway, and the list of child items already shows the highlighted node.
+      preview: highlightNode || focusNode === defaultNode ? null : focusNode,
+      highlight: highlightNode,
+    });
+  }, [previews, relatedNodes, matches, focusNode, defaultNode, highlightNode]);
+
+  const flyTo = (keys: Iterable<string>) => {
+    const panel = searchPanel.current;
+    const map = sigma.getContainer().getBoundingClientRect();
+    previews.flyTo(
+      keys,
+      panel ? map.bottom - panel.getBoundingClientRect().top : 0
+    );
+  };
+
+  // The map moves to the results of a new search, but not again when the items change later.
+  useEffect(() => {
+    if (flownTo.current === query) return;
+    if (!query) {
+      flownTo.current = "";
+      previews.flyHome();
+    } else if (matches) {
+      flownTo.current = query;
+      if (matches.size > 0) flyTo(matches);
+    }
+  });
 
   useEffect(() => {
     registerEvents({
@@ -198,11 +224,33 @@ export function GraphController({
     baseManager,
   ]);
 
-  return null;
-}
-
-function customZoomToSizeRatioFunction(x: number): number {
-  return 0.5 * DEFAULT_SETTINGS.zoomToSizeRatioFunction(x);
+  return (
+    <>
+      <MapCards cards={cards} previews={previews} />
+      <div className="visually-hidden" role="status">
+        {matches &&
+          (matches.size === 1 ? "1 match" : `${matches.size} matches`)}
+      </div>
+      {matches && (
+        <MapSearch
+          ref={searchPanel}
+          total={matches.size}
+          views={views}
+          onSelect={flyTo}
+        />
+      )}
+      {!defaultNode && (
+        <button
+          className="navigation__home button button--round"
+          title="Show the whole map"
+          aria-label="Show the whole map"
+          onClick={() => previews.flyHome()}
+        >
+          <ArrowsFullscreen />
+        </button>
+      )}
+    </>
+  );
 }
 
 /**
@@ -220,90 +268,64 @@ const NodePictogramProgram = createNodeImageProgram<
   keepWithinCircle: false,
   size: { mode: "force", value: 256 },
   drawingMode: "color",
-  correctCentering: true,
+  // The previews show the icons centered by their box. Centered by their visible part, the icons would jump when a preview opens.
+  correctCentering: false,
 });
+
+const sigmaSettings = {
+  zIndex: true,
+  allowInvalidContainer: true,
+  // The previews are always upright.
+  enableCameraRotation: false,
+  nodeProgramClasses: {
+    pictogram: NodePictogramProgram,
+  },
+  // MapPreviews sets the sizes of the icons in px.
+  itemSizesReference: "screen",
+  zoomToSizeRatioFunction: () => 1,
+} satisfies Partial<Settings<NodeAttributes, EdgeAttributes, GraphAttributes>>;
 
 /**
  *   The navigation view in terms of a graph.
  *
+ *   Zooming in, the nodes turn into previews wherever there is room for them.
+ *
  *   @param defaultNode the node whose parents and children are emphasized when no other node is focused or hovered.
- *   @param searchQuery a search string with the nodes satisfying the resulting search being emphasized. It should
+ *   @param searchQuery a search string. The map moves to the nodes that satisfy it and emphasizes them. It should
  *                      never be set at the same time as defaultNode.
  *   @param highlightNode a node that is highlighted and emphasized with its parents and children, before any focused or
  *                        hovered node and without its preview, as the list of child items already shows it.
- *   @param setPreviewActive a callback used to inform parents when the preview window is open.
  */
 export function Navigation({
   defaultNode,
   searchQuery,
   highlightNode,
-  setPreviewActive,
 }: {
   defaultNode: string | null;
   searchQuery?: string;
   highlightNode?: string | null;
-  setPreviewActive?: (active: boolean) => void;
 }) {
-  const [focusNode, setFocusNode] = useState<string | null>();
+  const [focusNode, setFocusNode] = useState<string | null>(null);
   const [temporaryDefaultNode, setTemporaryDefaultNode] = useState<
     string | null
   >(null);
-  const [sigma, setSigma] = useState<Sigma<
-    NodeAttributes,
-    EdgeAttributes,
-    GraphAttributes
-  > | null>(null);
-
-  const sigmaSettings = {
-    zIndex: true,
-    allowInvalidContainer: true,
-    itemSizesReference: "positions",
-    nodeProgramClasses: {
-      pictogram: NodePictogramProgram,
-    },
-    zoomToSizeRatioFunction: customZoomToSizeRatioFunction,
-  } satisfies Partial<
-    Settings<NodeAttributes, EdgeAttributes, GraphAttributes>
-  >;
-
-  useEffect(
-    () =>
-      setPreviewActive
-        ? setPreviewActive(!!focusNode && focusNode !== defaultNode)
-        : undefined,
-    [focusNode, defaultNode, setPreviewActive]
-  );
 
   return (
     <nav className="navigation">
       <SigmaContainer<NodeAttributes, EdgeAttributes, GraphAttributes>
-        ref={setSigma}
         style={sigmaStyle}
-        settings={sigmaSettings} // Pass the memoized settings
+        settings={sigmaSettings}
       >
         <GraphController
           defaultNode={defaultNode}
-          searchQuery={searchQuery}
-          sigma={sigma}
-          focusNode={highlightNode ?? focusNode ?? null}
+          searchQuery={searchQuery ?? ""}
+          focusNode={focusNode}
           highlightNode={highlightNode ?? null}
           temporaryDefaultNode={temporaryDefaultNode}
           setFocusNode={setFocusNode}
           setTemporaryDefaultNode={setTemporaryDefaultNode}
         />
       </SigmaContainer>
-      {focusNode && focusNode !== defaultNode && (
-        <div
-          className="navigation__focus-node"
-          onClick={(e) => {
-            e.stopPropagation();
-            // Copy the node ID to the clipboard
-            navigator.clipboard.writeText(focusNode);
-          }}
-        >
-          <NodePreview nodeID={focusNode} />
-        </div>
-      )}
     </nav>
   );
 }

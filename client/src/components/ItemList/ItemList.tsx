@@ -258,7 +258,6 @@ function useItems(keys: string[]): Map<string, Item> {
  * @param nodeID The open item (or tag).
  * @param minimized Whether the sidebar is minimized, which hides the panel and shows a button for the strip instead (see Sidebar).
  * @param setMinimized The function that minimizes the sidebar or opens it again.
- * @param showButton Whether the button is shown while the panel is closed.
  * @param shortcut Whether the key "/" is active.
  * @param openPreview The function that opens an item in a preview.
  * @param setHighlight The function that is called with the ID of the node that the map should highlight, or with null.
@@ -267,7 +266,6 @@ export function ItemList({
   nodeID,
   minimized,
   setMinimized,
-  showButton,
   shortcut,
   openPreview,
   setHighlight,
@@ -275,7 +273,6 @@ export function ItemList({
   nodeID: string;
   minimized: boolean;
   setMinimized: (minimized: boolean) => void;
-  showButton: boolean;
   shortcut: boolean;
   openPreview: (key: string) => void;
   setHighlight: (nodeID: string | null) => void;
@@ -360,7 +357,7 @@ export function ItemList({
   }
 
   if (!open && !closing) {
-    if (!showButton || !loaded) return null;
+    if (!loaded) return null;
     return (
       <button
         className="item-list__open button button--round"

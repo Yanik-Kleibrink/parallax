@@ -1,6 +1,12 @@
 import { debounce } from "@/utils/debouncer";
 import { type Item, type ItemFlavor, type Tag } from "@/models";
-import { getColorForFlavor, getIconForFlavorURL } from "@/utils";
+import {
+  getColorForFlavor,
+  getIconForFlavorURL,
+  previewOfItem,
+  previewOfTag,
+  type MapPreview,
+} from "@/utils";
 
 import { runLayout } from "./layout";
 
@@ -17,6 +23,8 @@ export type NodeAttributes = {
   hash: number;
   staleNode: boolean;
   type: "pictogram";
+  // What the preview on the map shows, or null if the item is not known (yet).
+  preview: MapPreview | null;
   // This is set when the item originates from the cache, so that we can give server updates precedence.
   //
   // It is only used for item nodes, not for tag nodes, which are always generated from the item content.
@@ -41,7 +49,7 @@ export type Graph = GraphologyGraph<
  * @param flavor - The flavor of the item or "Tag".
  * @returns A boolean indicating whether the item is considered large.
  */
-function isLargeItem(flavor: ItemFlavor | "Tag"): boolean {
+export function isLargeItem(flavor: ItemFlavor | "Tag" | "Unknown"): boolean {
   if (flavor === "Tag") {
     return false;
   }
@@ -198,6 +206,7 @@ export class GraphManager {
           image: getIconForFlavorURL("Unknown", null),
           flavor: "Unknown" satisfies ItemFlavor | "Tag" | "Unknown",
           staleNode: false,
+          preview: null,
           hash: 0, // Use a date in the path such that any incoming item will overwrite this one.
         });
         relayoutNeeded = true;
@@ -212,6 +221,7 @@ export class GraphManager {
           image: getIconForFlavorURL("Unknown", null),
           flavor: "Unknown" satisfies ItemFlavor | "Tag" | "Unknown",
           staleNode: false,
+          preview: null,
           hash: 0, // Use a date in the path such that any incoming item will overwrite this one.
         });
         relayoutNeeded = true;
@@ -249,6 +259,7 @@ export class GraphManager {
         image: getIconForFlavorURL("Tag", null),
         flavor: "Tag" satisfies ItemFlavor | "Tag",
         staleNode: false,
+        preview: previewOfTag(tag),
         hash: Date.now(), // Use the current timestamp for tags, as they don't have a hash field
       };
       if (this.graph.hasNode(key)) {
@@ -318,6 +329,7 @@ export class GraphManager {
         flavor: item.flavor,
         hash: item.hash,
         staleNode: false,
+        preview: previewOfItem(item),
         fromCache: fromCache,
       };
 

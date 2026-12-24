@@ -1,41 +1,22 @@
 import { BaseManagerContext } from "@/providers";
 import { StructuredContentRenderer } from "@/components";
 import type { Item, Tag, MiniNodeFlavor } from "@/models";
-import { toMiniNodeFlavor } from "@/models";
 import {
   getColorForFlavor,
   getIconForFlavorReact,
-  getMiniIconForFlavorReact,
-  getMainColorForFlavor,
+  countFlavors,
+  toInlineTitle,
   getNonConstituentChildren,
   getNode,
 } from "@/utils";
 
-import { useContext, useEffect, useState, type CSSProperties } from "react";
+import { ChildStatistics } from "./ChildStatistics";
+import { TagPill } from "./TagPill";
+
+import { useContext, useEffect, useState } from "react";
 import Graph from "graphology";
 
 import "./NodePreview.scss";
-
-/**
- * The flavors in the order of their counts, each with its name (singular and plural) for the tooltip.
- *
- * The order is fixed, as the order in which the graph lists the children changes while it loads.
- */
-const COUNTED_FLAVORS: [MiniNodeFlavor, string, string][] = [
-  ["Tag", "tag", "tags"],
-  ["View", "view", "views"],
-  ["Research", "research project", "research projects"],
-  ["Project", "project", "projects"],
-  ["Article", "article", "articles"],
-  ["GeneralReference", "general reference", "general references"],
-  ["Knowledge", "knowledge item", "knowledge items"],
-  ["Report", "report", "reports"],
-  ["Talk", "talk", "talks"],
-  ["Teaching", "teaching item", "teaching items"],
-  ["Activity", "activity", "activities"],
-  ["Constituent", "constituent", "constituents"],
-  ["Unknown", "unknown item", "unknown items"],
-];
 
 export function NodePreview({
   nodeID,
@@ -84,22 +65,22 @@ export function NodePreview({
     if (!baseManager) return;
     const updateChildStatistics = (graph: Graph) => {
       const childrenFocusNode = getNonConstituentChildren(graph, nodeID);
-      setChildStatistics(
-        [...childrenFocusNode.entries()]
-          .filter(([key]) => key !== nodeID) // Exclude the focus node itself from child statistics
-          .map(([, flavor]) => flavor)
-          .filter((flavor) => flavor !== undefined)
-          .map(toMiniNodeFlavor)
-          .reduce((map, name) => {
-            const key = name as MiniNodeFlavor;
-            map.set(key, (map.get(key) || 0) + 1);
-            return map;
-          }, new Map<MiniNodeFlavor, number>())
-      );
+      setChildStatistics(countFlavors(childrenFocusNode, nodeID));
     };
 
     return baseManager.subscribeGlobal(updateChildStatistics);
   }, [baseManager, nodeID]);
+
+  if (node && flavor === "Tag" && !collapsed) {
+    return (
+      <div className="node-preview node-preview--tag">
+        <TagPill
+          title={toInlineTitle(node.title ?? [])}
+          counts={childStatistics}
+        />
+      </div>
+    );
+  }
 
   return (
     <div
@@ -182,30 +163,7 @@ export function NodePreview({
           </>
         )}
 
-        {childStatistics.size > 0 && (
-          <div className="node-preview__statistics">
-            {COUNTED_FLAVORS.map(([flavor, singular, plural]) => {
-              const count = childStatistics.get(flavor);
-              if (!count) return null;
-              const MiniIcon = getMiniIconForFlavorReact(flavor);
-              return (
-                <span
-                  key={flavor}
-                  className="node-preview__statistics__item"
-                  style={
-                    {
-                      "--accent": getMainColorForFlavor(flavor),
-                    } as CSSProperties
-                  }
-                  title={`${count} ${count === 1 ? singular : plural}`}
-                >
-                  <MiniIcon className="node-preview__statistics__item__icon" />
-                  {count}
-                </span>
-              );
-            })}
-          </div>
-        )}
+        <ChildStatistics counts={childStatistics} />
       </div>
     </div>
   );
