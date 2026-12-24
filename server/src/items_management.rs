@@ -658,26 +658,7 @@ impl ItemDatabase {
             }
         }
 
-        self.dump_bib_necessary.store(true, Ordering::SeqCst);
-
-        self.db.iter().for_each(|item_access| {
-            if item_access
-                .item
-                .metadata
-                .referenced_citations
-                .contains(name)
-            {
-                // The only error that is logged exists when there are
-                // no receivers, which is not a problem.
-                let _ = self.item_update_sender.send(
-                    ItemChange::Update(item_access.key().clone()),
-                );
-            }
-        });
-
-        let _ = self
-            .item_update_sender
-            .send(ItemChange::Remove(name.into()));
+        self.notify_bib_change(name);
     }
 
     /// Drop a bib file from the system.
@@ -692,14 +673,25 @@ impl ItemDatabase {
             *(self.html_export_config.write().unwrap()) =
                 export_config.drop_bib(name);
         }
+        self.notify_bib_change(name);
+    }
+
+    /// Trigger the global bibliography dump and inform the item
+    /// watchers of all items that show the citation: the item with
+    /// this name itself and those that cite it.
+    ///
+    /// The item itself is only updated, even if its bib file was
+    /// dropped, as it exists as long as its org file does.
+    fn notify_bib_change(&self, name: &str) {
         self.dump_bib_necessary.store(true, Ordering::SeqCst);
 
         self.db.iter().for_each(|item_access| {
-            if item_access
-                .item
-                .metadata
-                .referenced_citations
-                .contains(name)
+            if item_access.key() == name
+                || item_access
+                    .item
+                    .metadata
+                    .referenced_citations
+                    .contains(name)
             {
                 // The only error that is logged exists when there are
                 // no receivers, which is not a problem.
@@ -708,10 +700,6 @@ impl ItemDatabase {
                 );
             }
         });
-
-        let _ = self
-            .item_update_sender
-            .send(ItemChange::Remove(name.into()));
     }
 
     /// Retrieve the base path of the HTML export of an item.
@@ -766,5 +754,141 @@ impl ItemDatabase {
         } else {
             None
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    use crate::parsing::deep_parser::tests::get_export_config;
+    use tokio::sync::broadcast::Receiver;
+
+    /// A directory with a cited and a citing item, which is removed
+    /// at the end of the test.
+    struct TestBase {
+        path: PathBuf,
+        items: Arc<ItemDatabase>,
+    }
+
+    impl TestBase {
+        /// Every test needs its own name, as they run in parallel.
+        fn new(test: &str) -> TestBase {
+            let path = std::env::temp_dir().join(format!(
+                "parallax-{test}-{}",
+                std::process::id()
+            ));
+            fs::create_dir_all(&path).unwrap();
+
+            let base = TestBase {
+                items: Arc::new(ItemDatabase::new(
+                    &path,
+                    false,
+                    get_export_config(),
+                )),
+                path,
+            };
+            base.add_org("Cited", "#+reference: new,new\n");
+            base.add_org(
+                "Citing",
+                "#+reference: new,new\n\nSee [cite:@Cited].\n",
+            );
+            base.add_org("Other", "#+reference: new,new\n");
+            base.write_bib("Cited", "Old title");
+            base
+        }
+
+        fn add_org(&self, name: &str, content: &str) {
+            let path = self.path.join(format!("{name}.org"));
+            fs::write(&path, content).unwrap();
+            self.items.add(name, &path).unwrap();
+        }
+
+        fn write_bib(&self, name: &str, title: &str) {
+            let path = self.path.join(format!("{name}.bib"));
+            let bib = format!(
+                "@article{{{name}, title={{{title}}}, author={{Doe, Jane}}, year={{2026}}}}"
+            );
+            fs::write(&path, bib).unwrap();
+            self.items.add_bib(name, &path);
+        }
+
+        fn subscribe(&self) -> Receiver<ItemChange> {
+            self.items.get_item_update_sender().subscribe()
+        }
+
+        /// The title in the citation of an item, as it is sent to a
+        /// client.
+        async fn title(&self, name: &str) -> Option<String> {
+            self.items
+                .retrieve_item(name, "wheel")
+                .await
+                .unwrap()
+                .citation_information
+                .map(|citation| citation.title.clone())
+        }
+    }
+
+    impl Drop for TestBase {
+        fn drop(&mut self) {
+            let _ = fs::remove_dir_all(&self.path);
+        }
+    }
+
+    /// Get all changes so far, sorted, as the order of the items in
+    /// the database is random.
+    fn changes(receiver: &mut Receiver<ItemChange>) -> Vec<String> {
+        let mut changes = Vec::new();
+        while let Ok(change) = receiver.try_recv() {
+            changes.push(format!("{change:?}"));
+        }
+        changes.sort();
+        changes
+    }
+
+    #[actix_web::test]
+    async fn test_edited_bib_updates_items() {
+        let base = TestBase::new("edited-bib");
+        assert_eq!(
+            base.title("Cited").await.as_deref(),
+            Some("Old title")
+        );
+
+        let mut receiver = base.subscribe();
+        base.write_bib("Cited", "New title");
+
+        assert_eq!(
+            changes(&mut receiver),
+            ["Update(\"Cited\")", "Update(\"Citing\")"]
+        );
+        assert_eq!(
+            base.title("Cited").await.as_deref(),
+            Some("New title")
+        );
+    }
+
+    #[actix_web::test]
+    async fn test_dropped_bib_keeps_item() {
+        let base = TestBase::new("dropped-bib");
+
+        let mut receiver = base.subscribe();
+        base.items.drop_bib("Cited");
+
+        assert_eq!(
+            changes(&mut receiver),
+            ["Update(\"Cited\")", "Update(\"Citing\")"]
+        );
+        assert_eq!(base.title("Cited").await, None);
+    }
+
+    #[actix_web::test]
+    async fn test_bib_without_item() {
+        let base = TestBase::new("bib-without-item");
+
+        let mut receiver = base.subscribe();
+        base.write_bib("Unknown", "Some title");
+        base.items.drop_bib("Unknown");
+
+        assert!(changes(&mut receiver).is_empty());
     }
 }
