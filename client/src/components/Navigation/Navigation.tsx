@@ -66,6 +66,7 @@ export function GraphController({
   const [relatedNodes, setRelatedNodes] = useState<ReadonlySet<string> | null>(
     null
   );
+  const [layoutFailed, setLayoutFailed] = useState<boolean>(false);
   const [query, setQuery] = useState<string>("");
   const [similar, setSimilar] = useState<{
     query: string;
@@ -95,6 +96,7 @@ export function GraphController({
     let latest: Graph | null = null;
     const unsubscribe = baseManager.subscribeGlobal((graph: Graph) => {
       sigma.setGraph(graph);
+      setLayoutFailed(graph.getAttribute("layoutFailed") ?? false);
       latest = graph;
       timeout ??= setTimeout(() => {
         timeout = null;
@@ -238,6 +240,11 @@ export function GraphController({
           views={views}
           onSelect={flyTo}
         />
+      )}
+      {layoutFailed && (
+        <div className="navigation__error" role="alert">
+          The map could not be arranged. Reload the page to try again.
+        </div>
       )}
       {!defaultNode && (
         <button

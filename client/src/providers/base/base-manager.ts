@@ -140,8 +140,8 @@ export class BaseManager {
         const graphManager = new GraphManager(layout);
         this.graphManager = graphManager;
         graphManager.setCallbackFunction(this.graphCallbackFunction.bind(this));
-        graphManager.onSettled = (settled) => {
-          setCachedLayout(this.base.name, settled).catch((err) =>
+        graphManager.onStore = (layout) => {
+          setCachedLayout(this.base.name, layout).catch((err) =>
             console.error("Error storing the layout in database:", err)
           );
         };

@@ -1,3 +1,4 @@
+import type { LayoutPhase } from "@/models/cached-positions";
 import type { Graph } from "./graph-manager";
 
 import forceAtlas2, {
@@ -21,11 +22,15 @@ export type LayoutRequest = {
 };
 
 /**
- * The positions of all nodes (x and y in turn), and whether they are final.
+ * What the worker reports while it computes a layout.
  */
 export type LayoutProgress = {
+  // The positions of all nodes, x and y in turn.
   positions: Float32Array;
+  // Whether the layout has ended.
   done: boolean;
+  // The phase with which the layout has to go on, or null if it is at rest. It can also be set at the end, as the time is limited.
+  unfinished: LayoutPhase | null;
 };
 
 /**
@@ -34,13 +39,15 @@ export type LayoutProgress = {
  * @param fresh The nodes that do not have their place yet.
  * @param rough Whether the shape of the map has to be found first. Otherwise, the nodes only move a little to make room for the fresh ones.
  * @param onProgress Called whenever the nodes moved.
+ * @param onFailure Called if the layout ended because of an error.
  * @returns A function that stops the layout.
  */
 export function runLayout(
   graph: Graph,
   fresh: ReadonlySet<string>,
   rough: boolean,
-  onProgress: (done: boolean) => void
+  onProgress: (progress: Omit<LayoutProgress, "positions">) => void,
+  onFailure: () => void
 ): () => void {
   const keys = graph.nodes();
   const { nodes, edges } = graphToByteArrays(graph, () => 1);
@@ -49,7 +56,7 @@ export function runLayout(
   });
 
   worker.onmessage = ({ data }: MessageEvent<LayoutProgress>) => {
-    const { positions, done } = data;
+    const { positions, done, unfinished } = data;
     const indices = new Map(keys.map((key, i) => [key, i]));
     graph.updateEachNodeAttributes(
       (key, attributes) => {
@@ -62,12 +69,17 @@ export function runLayout(
       { attributes: ["x", "y"] }
     );
     if (done) worker.terminate();
-    onProgress(done);
+    onProgress({ done, unfinished });
   };
-  worker.onerror = (event) => {
-    console.error("The layout of the map failed:", event.message);
+  const fail = (event: MessageEvent | ErrorEvent) => {
+    // There is no message if the worker could not be loaded.
+    const message = "message" in event && event.message;
+    console.error("The layout of the map failed:", message || "unknown error");
     worker.terminate();
+    onFailure();
   };
+  worker.onerror = fail;
+  worker.onmessageerror = fail;
 
   const request: LayoutRequest = {
     nodes,

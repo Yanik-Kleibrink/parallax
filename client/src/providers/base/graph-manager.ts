@@ -1,5 +1,6 @@
 import { debounce } from "@/utils/debouncer";
 import { type Item, type ItemFlavor, type Tag } from "@/models";
+import type { LayoutPhase, StoredLayout } from "@/models/cached-positions";
 import {
   getColorForFlavor,
   getIconForFlavorURL,
@@ -35,7 +36,10 @@ export type EdgeAttributes = {
   staleEdge?: boolean;
 };
 
-export type GraphAttributes = Record<string, never>;
+export type GraphAttributes = {
+  // Set if the layout failed repeatedly, so that the nodes do not have their places.
+  layoutFailed?: boolean;
+};
 
 export type Graph = GraphologyGraph<
   NodeAttributes,
@@ -93,14 +97,6 @@ function hashToXY(str: string): { x: number; y: number } {
 }
 
 /**
- * A layout at rest: the positions of the nodes, and the edges for which it was computed (see edgeName).
- */
-export type SettledLayout = {
-  positions: Record<string, { x: number; y: number }>;
-  edges: string[];
-};
-
-/**
  * If more than this share of the nodes has no place yet, the whole map is laid out anew. Otherwise, the others keep their places.
  */
 const ROUGH_SHARE = 0.2;
@@ -110,6 +106,20 @@ const ROUGH_SHARE = 0.2;
  */
 const CALLBACK_INTERVAL = 100;
 
+/**
+ * How often (ms) an unfinished layout is stored, so that it can go on in the next session.
+ */
+const STORE_INTERVAL = 10000;
+
+/**
+ * How often a failed layout is tried again, and how long (ms) to wait before the first time. The delay grows with each failure.
+ */
+const MAX_RETRIES = 3;
+const RETRY_DELAY = 2000;
+
+/**
+ * The name of an edge in a stored layout.
+ */
 function edgeName(source: string, target: string): string {
   return `${source}\n${target}`;
 }
@@ -124,14 +134,34 @@ export class GraphManager {
   graph: Graph = new GraphologyGraph();
 
   /**
-   * The positions of the nodes when the layout was last at rest. They are used before the hashed positions, so that the map keeps its shape.
+   * The positions of the nodes when the layout last ended. They are used before the hashed positions, so that the map keeps its shape.
    */
   settledPositions: Record<string, { x: number; y: number }>;
 
   /**
-   * The edges when the layout was last at rest.
+   * The edges that the last layout took into account.
    */
   settledEdges: Set<string>;
+
+  /**
+   * The phase with which the last layout has to go on, or null if it came to rest.
+   */
+  unfinished: LayoutPhase | null;
+
+  /**
+   * Set once the time of a layout was up in this session. It then only goes on in the next one, or if there are new nodes or edges.
+   */
+  timedOut: boolean = false;
+
+  /**
+   * The number of layouts in a row that failed.
+   */
+  failures: number = 0;
+
+  /**
+   * The timeout after which a failed layout is tried again.
+   */
+  retryTimeout: ReturnType<typeof setTimeout> | null = null;
 
   /**
    * Stops the layout that runs in a web worker, or null if none runs.
@@ -149,9 +179,9 @@ export class GraphManager {
   callback: ((graph: Graph) => void) | null = null;
 
   /**
-   * The callback function that is called whenever the layout comes to rest.
+   * The callback function that is called whenever there is a layout to store: once it ended, and from time to time before.
    */
-  onSettled: ((layout: SettledLayout) => void) | null = null;
+  onStore: ((layout: StoredLayout) => void) | null = null;
 
   /**
    * Set once the graph manager is discarded, so that pending relayouts do not restart the layout.
@@ -159,15 +189,18 @@ export class GraphManager {
   disposed: boolean = false;
 
   /**
-   * @param settled The layout of an earlier session.
+   * @param stored The layout of an earlier session.
    */
-  constructor(settled: SettledLayout = { positions: {}, edges: [] }) {
-    this.settledPositions = settled.positions;
-    this.settledEdges = new Set(settled.edges);
+  constructor(
+    stored: StoredLayout = { positions: {}, edges: [], unfinished: null }
+  ) {
+    this.settledPositions = stored.positions;
+    this.settledEdges = new Set(stored.edges);
+    this.unfinished = stored.unfinished;
   }
 
   /**
-   * Returns the initial position for a node based on its key. If the node had a position when the layout was last at rest, it will be used; otherwise, a hash of the key will be used to generate a position.
+   * Returns the initial position for a node based on its key. If the node had a position when the layout last ended, it will be used; otherwise, a hash of the key will be used to generate a position.
    */
   initialPosition(key: string, near?: string): { x: number; y: number } {
     const position = this.settledPositions[key];
@@ -491,52 +524,106 @@ export class GraphManager {
   }
 
   /**
-   * Restarts the layout process for the graph if it has nodes or edges that the current layout does not take into account. The layout stops once the nodes are at rest.
+   * Restarts the layout process for the graph if it has nodes or edges that the current layout does not take into account, or if the layout of an earlier session is unfinished. The layout stops once the nodes are at rest.
    */
   resyncLayout() {
     if (this.disposed || this.graph.order === 0) return;
 
-    const edgesSettled = this.graph.everyEdge(
-      (_edge, _attributes, source, target) =>
-        this.settledEdges.has(edgeName(source, target))
-    );
-    const fresh = this.findFreshNodes();
-    if (fresh.size === 0 && edgesSettled) return;
-
-    this.stopLayout?.();
-    const rough = fresh.size > ROUGH_SHARE * this.graph.order;
-    if (!rough) this.placeNearNeighbors(fresh);
-
-    this.stopLayout = runLayout(this.graph, fresh, rough, (done) => {
-      this.scheduleCallback();
-      if (!done) return;
-      this.stopLayout = null;
-      this.settle();
-    });
-  }
-
-  /**
-   * Remember the current layout as the one at rest.
-   *
-   * Nodes that are not in the graph keep their places, as they may only not have arrived yet.
-   */
-  settle() {
-    const positions = {
-      ...this.settledPositions,
-      ...this.getCurrentPositions(),
-    };
     const edges = this.graph.mapEdges((_edge, _attributes, source, target) =>
       edgeName(source, target)
     );
-    this.settledEdges.forEach((edge) => {
+    const fresh = this.findFreshNodes();
+    const complete =
+      fresh.size === 0 && edges.every((edge) => this.settledEdges.has(edge));
+    if (complete && (!this.unfinished || this.timedOut)) return;
+
+    this.stopLayout?.();
+    const rough =
+      this.unfinished === "rough" ||
+      fresh.size > ROUGH_SHARE * this.graph.order;
+    if (!rough) this.placeNearNeighbors(fresh);
+
+    // Nodes and edges that arrive from now on do not take part in this layout.
+    const nodes = this.graph.nodes();
+    let stored = Date.now();
+    this.stopLayout = runLayout(
+      this.graph,
+      fresh,
+      rough,
+      ({ done, unfinished }) => {
+        this.scheduleCallback();
+        if (done) {
+          this.stopLayout = null;
+          this.settle(this.describeLayout(nodes, edges, unfinished));
+        } else if (Date.now() - stored > STORE_INTERVAL) {
+          stored = Date.now();
+          this.onStore?.(this.describeLayout(nodes, edges, unfinished));
+        }
+      },
+      () => this.retryLayout()
+    );
+  }
+
+  /**
+   * Describe the current layout, to be used in later sessions.
+   * @param nodes The nodes that took part in the layout.
+   * @param edges The names of the edges that took part in it.
+   * @param unfinished The phase with which it has to go on, or null if it is at rest.
+   */
+  describeLayout(
+    nodes: string[],
+    edges: string[],
+    unfinished: LayoutPhase | null
+  ): StoredLayout {
+    // Nodes that did not take part keep their places, as they may only not have arrived yet. If those places are unfinished, the nodes have to be placed anew once the others are at rest.
+    const keep = unfinished !== null || this.unfinished === null;
+    const positions = keep ? { ...this.settledPositions } : {};
+    const others = new Set(keep ? this.settledEdges : []);
+
+    const known = new Set(nodes);
+    others.forEach((edge) => {
       const [source, target] = edge.split("\n");
-      if (!this.graph.hasNode(source) || !this.graph.hasNode(target)) {
-        edges.push(edge);
-      }
+      // The edge was removed.
+      if (known.has(source) && known.has(target)) others.delete(edge);
     });
-    this.settledPositions = positions;
-    this.settledEdges = new Set(edges);
-    this.onSettled?.({ positions, edges });
+    nodes.forEach((key) => {
+      if (!this.graph.hasNode(key)) return;
+      const { x, y } = this.graph.getNodeAttributes(key);
+      positions[key] = { x, y };
+    });
+    return { positions, edges: [...others, ...edges], unfinished };
+  }
+
+  /**
+   * Keep a layout that ended, and take care of the nodes and edges that arrived in the meantime.
+   */
+  settle(layout: StoredLayout) {
+    this.settledPositions = layout.positions;
+    this.settledEdges = new Set(layout.edges);
+    this.unfinished = layout.unfinished;
+    this.timedOut = layout.unfinished !== null;
+    this.failures = 0;
+    this.graph.removeAttribute("layoutFailed");
+    this.onStore?.(layout);
+    this.debouncedResyncLayout();
+  }
+
+  /**
+   * Try a layout that failed again after a while. After several failures, the client is informed instead.
+   */
+  retryLayout() {
+    this.stopLayout = null;
+    this.failures++;
+    if (this.failures > MAX_RETRIES) {
+      this.graph.setAttribute("layoutFailed", true);
+      this.scheduleCallback();
+      return;
+    }
+    if (this.retryTimeout) clearTimeout(this.retryTimeout);
+    this.retryTimeout = setTimeout(
+      () => this.resyncLayout(),
+      this.failures * RETRY_DELAY
+    );
   }
 
   /**
@@ -547,8 +634,9 @@ export class GraphManager {
     this.stopLayout?.();
     this.stopLayout = null;
     if (this.callbackTimeout) clearTimeout(this.callbackTimeout);
+    if (this.retryTimeout) clearTimeout(this.retryTimeout);
     this.callback = null;
-    this.onSettled = null;
+    this.onStore = null;
   }
 
   /**

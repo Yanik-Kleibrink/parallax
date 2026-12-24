@@ -3,7 +3,7 @@
  */
 
 import type { Base, Item, ItemFreshness } from "@/models";
-import type { CachedPositions } from "@/models/cached-positions";
+import type { CachedPositions, StoredLayout } from "@/models/cached-positions";
 
 const DB_NAME = "parallax";
 const DB_VERSION = 7;
@@ -46,12 +46,12 @@ function openDB(): Promise<IDBDatabase> {
         db.deleteObjectStore(BASES_STORE_NAME);
       }
       db.createObjectStore(BASES_STORE_NAME, { keyPath: "name" });
-      if (db.objectStoreNames.contains(POSITIONS_STORE_NAME)) {
-        db.deleteObjectStore(POSITIONS_STORE_NAME);
+      // In contrast to the items, the layouts cannot be loaded again from the server, so they are kept.
+      if (!db.objectStoreNames.contains(POSITIONS_STORE_NAME)) {
+        db.createObjectStore(POSITIONS_STORE_NAME, {
+          keyPath: "base",
+        });
       }
-      db.createObjectStore(POSITIONS_STORE_NAME, {
-        keyPath: "base",
-      });
 
       const itemStore = request.transaction!.objectStore(ITEMS_STORE_NAME);
 
@@ -313,7 +313,7 @@ export async function getBases(): Promise<Base[]> {
  */
 export async function getCachedLayout(
   base: string
-): Promise<Pick<Required<CachedPositions>, "positions" | "edges"> | undefined> {
+): Promise<StoredLayout | undefined> {
   const db = await openDB();
   return new Promise((resolve, reject) => {
     const request = db
@@ -324,7 +324,11 @@ export async function getCachedLayout(
     request.onsuccess = () => {
       const result = request.result as CachedPositions | undefined;
       resolve(
-        result && { positions: result.positions, edges: result.edges ?? [] }
+        result && {
+          positions: result.positions,
+          edges: result.edges ?? [],
+          unfinished: result.unfinished ?? null,
+        }
       );
     };
     request.onerror = () => reject(request.error);
@@ -332,21 +336,25 @@ export async function getCachedLayout(
 }
 
 /**
- * Set the cached layout for a base in the indexedDB database.
+ * Set the cached layout for a base in the indexedDB database. Nothing is stored if the base was removed in the meantime.
  * @param base The base name to set the cached layout for.
- * @param layout The positions of the nodes and the edges for which they were computed.
+ * @param layout The layout.
  */
-export async function setCachedLayout(
-  base: string,
-  layout: Pick<Required<CachedPositions>, "positions" | "edges">
-) {
+export async function setCachedLayout(base: string, layout: StoredLayout) {
   const db = await openDB();
-  const tx = db.transaction(POSITIONS_STORE_NAME, "readwrite");
-  tx.objectStore(POSITIONS_STORE_NAME).put({
-    base,
-    timestamp: Date.now(),
-    ...layout,
-  } satisfies CachedPositions);
+  const tx = db.transaction(
+    [BASES_STORE_NAME, POSITIONS_STORE_NAME],
+    "readwrite"
+  );
+  const request = tx.objectStore(BASES_STORE_NAME).getKey(base);
+  request.onsuccess = () => {
+    if (request.result === undefined) return;
+    tx.objectStore(POSITIONS_STORE_NAME).put({
+      base,
+      timestamp: Date.now(),
+      ...layout,
+    } satisfies CachedPositions);
+  };
   return new Promise((resolve, reject) => {
     tx.oncomplete = () => resolve(true);
     tx.onerror = () => reject(tx.error);

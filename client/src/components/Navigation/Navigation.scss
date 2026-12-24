@@ -5,6 +5,21 @@
 
   container: navigation / inline-size;
 
+  &__error {
+    position: absolute;
+    top: $default-padding;
+    left: 50%;
+    transform: translateX(-50%);
+    z-index: 20;
+
+    padding: 0.5rem 0.75rem;
+
+    color: $color-error;
+    background-color: $color-content;
+    border: 1px solid $color-border;
+    border-radius: 0.75rem;
+  }
+
   &__home {
     position: absolute;
     right: $default-padding;
