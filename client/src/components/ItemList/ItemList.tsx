@@ -2,10 +2,14 @@ import { StructuredContentRenderer } from "@/components";
 import type { Item, Tag } from "@/models";
 import { BaseManagerContext } from "@/providers";
 import {
+  containsWords,
   convertToString,
   getColorForFlavor,
   getIconForFlavorReact,
   getNode,
+  getQueryWords,
+  getSearchText,
+  shortenAuthors,
 } from "@/utils";
 
 import {
@@ -154,41 +158,6 @@ function entryKey(entryID: string): string {
 }
 
 /**
- * Bring a text into the form in which the filter compares it: lower case and without accents.
- */
-function normalize(text: string): string {
-  return text
-    .normalize("NFD")
-    .replace(/\p{Diacritic}/gu, "")
-    .toLowerCase();
-}
-
-/**
- * Get the text of an item that the filter searches: its key, title, authors, and year.
- */
-function searchText(key: string, item: Item | undefined): string {
-  const citation = item?.citation_information;
-  return normalize(
-    [
-      key,
-      item?.title ? convertToString(item.title) : "",
-      citation?.title,
-      ...(citation?.authors ?? []),
-      citation?.year,
-    ].join(" ")
-  );
-}
-
-/**
- * Get the last name from a name of the form "First Last" or "Last, First".
- */
-function lastName(author: string): string {
-  return author.includes(",")
-    ? author.split(",")[0].trim()
-    : (author.trim().split(/\s+/).pop() ?? "");
-}
-
-/**
  * Get those of the items whose last version is still at hand.
  */
 function cachedItems(
@@ -258,7 +227,6 @@ function useItems(keys: string[]): Map<string, Item> {
  * @param nodeID The open item (or tag).
  * @param minimized Whether the sidebar is minimized, which hides the panel and shows a button for the strip instead (see Sidebar).
  * @param setMinimized The function that minimizes the sidebar or opens it again.
- * @param showButton Whether the button is shown while the panel is closed.
  * @param shortcut Whether the key "/" is active.
  * @param openPreview The function that opens an item in a preview.
  * @param setHighlight The function that is called with the ID of the node that the map should highlight, or with null.
@@ -267,7 +235,6 @@ export function ItemList({
   nodeID,
   minimized,
   setMinimized,
-  showButton,
   shortcut,
   openPreview,
   setHighlight,
@@ -275,7 +242,6 @@ export function ItemList({
   nodeID: string;
   minimized: boolean;
   setMinimized: (minimized: boolean) => void;
-  showButton: boolean;
   shortcut: boolean;
   openPreview: (key: string) => void;
   setHighlight: (nodeID: string | null) => void;
@@ -360,7 +326,7 @@ export function ItemList({
   }
 
   if (!open && !closing) {
-    if (!showButton || !loaded) return null;
+    if (!loaded) return null;
     return (
       <button
         className="item-list__open button button--round"
@@ -457,11 +423,10 @@ function ItemListPanel({
 
   // Every word of the filter has to occur, in any order.
   const groupsFor = (query: string) => {
-    const words = normalize(query).split(/\s+/).filter(Boolean);
+    const words = getQueryWords(query);
     return toGroups(parentID, tags, (key) => {
       if (words.length === 0) return true;
-      const text = searchText(key, items.get(key));
-      return words.every((word) => text.includes(word));
+      return containsWords(getSearchText(key, items.get(key)), words);
     });
   };
   const filtering = query.trim() !== "";
@@ -856,10 +821,7 @@ const ItemEntry = memo(function ItemEntry({
           />
         ))
       : citation?.title || itemKey;
-    names =
-      authors.length > 3
-        ? `${lastName(authors[0])} et al.`
-        : authors.map(lastName).join(", ");
+    names = shortenAuthors(authors);
     date = citation?.year ?? "";
     tooltip = [
       citation?.title ||

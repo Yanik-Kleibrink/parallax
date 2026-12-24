@@ -34,7 +34,6 @@ export function Sidebar({
   openPreview?: (nodeID: string) => void;
   covered?: boolean;
 }) {
-  const [previewActive, setPreviewActive] = useState<boolean>(false);
   const [searchQuery, setSearchQuery] = useState<string>("");
   const [highlightNode, setHighlightNode] = useState<string | null>(null);
 
@@ -65,9 +64,8 @@ export function Sidebar({
         defaultNode={defaultNode}
         searchQuery={searchQuery}
         highlightNode={highlightNode}
-        setPreviewActive={setPreviewActive}
       />
-      {!defaultNode && !previewActive && (
+      {!defaultNode && (
         <div className="sidebar-container__search">
           <Search />
           <input
@@ -100,7 +98,6 @@ export function Sidebar({
           nodeID={defaultNode}
           minimized={minimized}
           setMinimized={setMinimized}
-          showButton={!previewActive}
           shortcut={!covered}
           openPreview={openPreview}
           setHighlight={setHighlightNode}
@@ -108,7 +105,7 @@ export function Sidebar({
       )}
 
       {/* Don't show the buttons on the entry page where there is no default node. */}
-      {!previewActive && !minimized && defaultNode && (
+      {!minimized && defaultNode && (
         <div className="sidebar-container__controls">
           <div
             className="button button--round"

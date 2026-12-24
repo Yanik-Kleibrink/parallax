@@ -1,5 +1,21 @@
+@use "colors" as *;
+@use "variables" as *;
+
 @mixin glass {
   backdrop-filter: blur(20px);
 
   background-color: rgba(0, 0, 0, 0.1);
+}
+
+// The colors of a pill: a light tint of an accent color, with text in a darker shade of it.
+@mixin tinted($accent) {
+  color: color-mix(in oklab, #{$accent} 80%, black);
+  background-color: color-mix(in oklab, white 88%, #{$accent});
+}
+
+// A box that floats above the map.
+@mixin floating-box {
+  background-color: $color-content;
+  border: 1px solid $color-border-light;
+  border-radius: $default-padding;
 }

@@ -1,0 +1,37 @@
+// The design is defined in abstracts/_map.scss.
+.tag-pill {
+  @include tinted($color-tag);
+
+  display: flex;
+  align-items: center;
+  gap: $map-gap;
+
+  width: max-content;
+  // Most names of tags fit into one line.
+  max-width: 2 * $map-text-width;
+  padding: $map-padding;
+  border-radius: 999px;
+
+  // The gap between the pill and the lines of the map.
+  box-shadow: 0 0 0 2px $color-content;
+
+  &__icon {
+    flex: none;
+    width: $map-icon-size-small;
+    height: $map-icon-size-small;
+    overflow: visible;
+  }
+
+  &__title {
+    min-width: 0;
+
+    font-weight: 600;
+    color: $color-text-secondary;
+    overflow-wrap: break-word;
+  }
+
+  &__count {
+    font-size: $map-font-size-small;
+    font-variant-numeric: tabular-nums;
+  }
+}

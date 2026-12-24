@@ -1,10 +1,17 @@
 import { debounce } from "@/utils/debouncer";
 import { type Item, type ItemFlavor, type Tag } from "@/models";
-import { getColorForFlavor, getIconForFlavorURL } from "@/utils";
+import type { LayoutPhase, StoredLayout } from "@/models/cached-positions";
+import {
+  getColorForFlavor,
+  getIconForFlavorURL,
+  previewOfItem,
+  previewOfTag,
+  type PreviewContent,
+} from "@/utils";
+
+import { runLayout } from "./layout";
 
 import GraphologyGraph from "graphology";
-import forceAtlas2 from "graphology-layout-forceatlas2";
-import FA2Layout from "graphology-layout-forceatlas2/worker";
 
 export type NodeAttributes = {
   x: number;
@@ -17,6 +24,8 @@ export type NodeAttributes = {
   hash: number;
   staleNode: boolean;
   type: "pictogram";
+  // What the preview on the map shows, or null if the item is not known (yet).
+  preview: PreviewContent | null;
   // This is set when the item originates from the cache, so that we can give server updates precedence.
   //
   // It is only used for item nodes, not for tag nodes, which are always generated from the item content.
@@ -27,7 +36,10 @@ export type EdgeAttributes = {
   staleEdge?: boolean;
 };
 
-export type GraphAttributes = Record<string, never>;
+export type GraphAttributes = {
+  // Set if the layout failed repeatedly, so that the nodes do not have their places.
+  layoutFailed?: boolean;
+};
 
 export type Graph = GraphologyGraph<
   NodeAttributes,
@@ -41,7 +53,7 @@ export type Graph = GraphologyGraph<
  * @param flavor - The flavor of the item or "Tag".
  * @returns A boolean indicating whether the item is considered large.
  */
-function isLargeItem(flavor: ItemFlavor | "Tag"): boolean {
+export function isLargeItem(flavor: ItemFlavor | "Tag" | "Unknown"): boolean {
   if (flavor === "Tag") {
     return false;
   }
@@ -85,6 +97,39 @@ function hashToXY(str: string): { x: number; y: number } {
 }
 
 /**
+ * If more than this share of the nodes has no place yet, the whole map is laid out anew. Otherwise, the others keep their places.
+ */
+const ROUGH_SHARE = 0.2;
+
+/**
+ * How far (in units of the graph) a new node is placed from its neighbor at most, in each direction. The layout then finds its actual place.
+ */
+const NEIGHBOR_DISTANCE = 20;
+
+/**
+ * How often (ms) the client is informed of changes at most.
+ */
+const CALLBACK_INTERVAL = 100;
+
+/**
+ * How often (ms) an unfinished layout is stored, so that it can go on in the next session.
+ */
+const STORE_INTERVAL = 10000;
+
+/**
+ * How often a failed layout is tried again, and how long (ms) to wait before the first time. The delay grows with each failure.
+ */
+const MAX_RETRIES = 3;
+const RETRY_DELAY = 2000;
+
+/**
+ * The name of an edge in a stored layout.
+ */
+function edgeName(source: string, target: string): string {
+  return `${source}\n${target}`;
+}
+
+/**
  * A manager for handling graph layouts and updates stemming from item changes.
  */
 export class GraphManager {
@@ -94,25 +139,44 @@ export class GraphManager {
   graph: Graph = new GraphologyGraph();
 
   /**
-   * This map is used to override the hashed positions usually using cached positions from the previous graph.
-   * This is a performance optimization to be able to display a reasonable layout of the graph before the layout algorithm has finished running.
+   * The positions of the nodes when the layout last ended. They are used before the hashed positions, so that the map keeps its shape.
    */
-  positionOverride: Record<string, { x: number; y: number }> = {};
+  settledPositions: Record<string, { x: number; y: number }>;
 
   /**
-   * A handle for the layout algorithm that runs in a web worker.
+   * The edges that the last layout took into account.
    */
-  layout: FA2Layout | null = null;
+  settledEdges: Set<string>;
 
   /**
-   * An interval during which the client is informed of the graph changes.
+   * The phase with which the last layout has to go on, or null if it came to rest.
    */
-  interval: ReturnType<typeof setInterval> | null = null;
+  unfinished: LayoutPhase | null;
 
   /**
-   * The timeout after which the layout is stopped.
+   * Set once the time of a layout was up in this session. It then only goes on in the next one, or if there are new nodes or edges.
    */
-  timeout: ReturnType<typeof setTimeout> | null = null;
+  timedOut: boolean = false;
+
+  /**
+   * The number of layouts in a row that failed.
+   */
+  failures: number = 0;
+
+  /**
+   * The timeout after which a failed layout is tried again.
+   */
+  retryTimeout: ReturnType<typeof setTimeout> | null = null;
+
+  /**
+   * Stops the layout that runs in a web worker, or null if none runs.
+   */
+  stopLayout: (() => void) | null = null;
+
+  /**
+   * The timeout after which the client is informed of the changes to the graph.
+   */
+  callbackTimeout: ReturnType<typeof setTimeout> | null = null;
 
   /**
    * The callback function that is called whenever the graph is updated. This can be used to inform clients about changes to the graph.
@@ -120,31 +184,54 @@ export class GraphManager {
   callback: ((graph: Graph) => void) | null = null;
 
   /**
+   * The callback function that is called whenever there is a layout to store: once it ended, and from time to time before.
+   */
+  onStore: ((layout: StoredLayout) => void) | null = null;
+
+  /**
    * Set once the graph manager is discarded, so that pending relayouts do not restart the layout.
    */
   disposed: boolean = false;
 
-  constructor(positionOverride: Record<string, { x: number; y: number }> = {}) {
-    this.positionOverride = positionOverride;
+  /**
+   * @param stored The layout of an earlier session.
+   */
+  constructor(
+    stored: StoredLayout = { positions: {}, edges: [], unfinished: null }
+  ) {
+    this.settledPositions = stored.positions;
+    this.settledEdges = new Set(stored.edges);
+    this.unfinished = stored.unfinished;
   }
 
   /**
-   * Returns the initial position for a node based on its key. If a cached position exists, it will be used; otherwise, a hash of the key will be used to generate a position.
+   * Returns the initial position for a node based on its key. If the node had a position when the layout last ended, it will be used; otherwise, a hash of the key will be used to generate a position.
    */
   initialPosition(key: string, near?: string): { x: number; y: number } {
-    // If we have a cached position, use it.
-    const position = this.positionOverride[key];
+    const position = this.settledPositions[key];
     if (position) {
-      return position;
+      return { ...position };
     }
-    // Place the node next to its parent, with a small deterministic offset.
     if (near && this.graph.hasNode(near)) {
-      const { x, y } = this.graph.getNodeAttributes(near);
-      const offset = hashToXY(key);
-      return { x: x + (offset.x - 500) / 50, y: y + (offset.y - 500) / 50 };
+      return this.positionNextTo(near, key);
     }
     // Otherwise, use a hash of the key to generate a position.
     return hashToXY(key);
+  }
+
+  /**
+   * Get a position next to a node. The same key always gets the same one, and different keys mostly different ones.
+   * @param neighbor The node.
+   * @param key The key of the node to place.
+   */
+  positionNextTo(neighbor: string, key: string): { x: number; y: number } {
+    const { x, y } = this.graph.getNodeAttributes(neighbor);
+    // Between 0 and 1000.
+    const hash = hashToXY(key);
+    return {
+      x: x + (hash.x / 500 - 1) * NEIGHBOR_DISTANCE,
+      y: y + (hash.y / 500 - 1) * NEIGHBOR_DISTANCE,
+    };
   }
 
   /**
@@ -153,7 +240,7 @@ export class GraphManager {
    * If the source node does not exist, it will be created. Often it will be added again when the server updates the client with the item.
    * @param sourceID - The ID of the source node.
    * @param targetID - The ID of the target node.
-   * @returns A boolean indicating whether a relayout is needed due to new nodes being added without previous positions.
+   * @returns A boolean indicating whether a relayout may be needed due to new nodes or edges.
    */
   addEdge(sourceID: string, targetID: string): boolean {
     let relayoutNeeded = false;
@@ -169,13 +256,14 @@ export class GraphManager {
           image: getIconForFlavorURL("Unknown", null),
           flavor: "Unknown" satisfies ItemFlavor | "Tag" | "Unknown",
           staleNode: false,
+          preview: null,
           hash: 0, // Use a date in the path such that any incoming item will overwrite this one.
         });
         relayoutNeeded = true;
       }
       if (!this.graph.hasNode(targetID)) {
         this.graph.addNode(targetID, {
-          ...this.initialPosition(targetID),
+          ...this.initialPosition(targetID, sourceID),
           size: 3,
           zIndex: 100,
           color: "rgba(255,0,0,0)",
@@ -183,12 +271,14 @@ export class GraphManager {
           image: getIconForFlavorURL("Unknown", null),
           flavor: "Unknown" satisfies ItemFlavor | "Tag" | "Unknown",
           staleNode: false,
+          preview: null,
           hash: 0, // Use a date in the path such that any incoming item will overwrite this one.
         });
         relayoutNeeded = true;
       }
 
       this.graph.addEdge(sourceID, targetID);
+      relayoutNeeded = true;
     } else {
       // If the edge already exists, we can mark it as not stale.
       const edgeKey = this.graph.edge(sourceID, targetID);
@@ -203,7 +293,7 @@ export class GraphManager {
    *
    * @param parentID - The ID of the parent node (item or tag) to which the tags belong.
    * @param tags - An array of tags to be added to the graph.
-   * @returns A boolean indicating whether a relayout is needed due to new nodes being added without previous positions.
+   * @returns A boolean indicating whether a relayout may be needed due to new nodes or edges.
    */
   updateNode(parentID: string, tags: Array<Tag>): boolean {
     let relayoutNeeded = false;
@@ -219,6 +309,7 @@ export class GraphManager {
         image: getIconForFlavorURL("Tag", null),
         flavor: "Tag" satisfies ItemFlavor | "Tag",
         staleNode: false,
+        preview: previewOfTag(tag),
         hash: Date.now(), // Use the current timestamp for tags, as they don't have a hash field
       };
       if (this.graph.hasNode(key)) {
@@ -271,7 +362,7 @@ export class GraphManager {
     this.markItemStale(item.key);
 
     if (item.flavor !== "Constituent") {
-      // Currently a relayout is only triggered if a new node appeared. A removal does not trigger it.
+      // A relayout is only triggered if a new node or edge appeared. A removal does not trigger it.
       let relayoutNeeded = false;
 
       const isLargeNode = isLargeItem(item.flavor);
@@ -288,6 +379,7 @@ export class GraphManager {
         flavor: item.flavor,
         hash: item.hash,
         staleNode: false,
+        preview: previewOfItem(item),
         fromCache: fromCache,
       };
 
@@ -319,6 +411,7 @@ export class GraphManager {
     }
 
     this.dropStaleNodesAndEdges();
+    this.scheduleCallback();
   }
 
   /**
@@ -330,6 +423,7 @@ export class GraphManager {
 
     this.markItemStale(itemKey);
     this.dropStaleNodesAndEdges();
+    this.scheduleCallback();
   }
 
   /**
@@ -371,19 +465,18 @@ export class GraphManager {
   setCallbackFunction(callback: (graph: Graph) => void) {
     this.callback = callback;
 
-    this.debouncedResyncLayout(); // Trigger a relayout when the callback is set. Note that this will also update the callback function used in the set interval and trigger at least one callback call to the client with the current graph.
+    this.scheduleCallback();
   }
 
   /**
-   * Returns the current positions of all nodes in the graph.
-   * @returns A record mapping node keys to their x and y coordinates.
+   * Inform the client of the changes to the graph soon. Several changes within a short time are combined.
    */
-  getCurrentPositions(): Record<string, { x: number; y: number }> {
-    const positions: Record<string, { x: number; y: number }> = {};
-    this.graph.forEachNode((nodeKey, attributes) => {
-      positions[nodeKey] = { x: attributes.x, y: attributes.y };
-    });
-    return positions;
+  scheduleCallback() {
+    if (this.disposed) return;
+    this.callbackTimeout ??= setTimeout(() => {
+      this.callbackTimeout = null;
+      this.callback?.(this.graph);
+    }, CALLBACK_INTERVAL);
   }
 
   /**
@@ -394,48 +487,144 @@ export class GraphManager {
   }
 
   /**
-   * Restarts the layout process for the graph, stopping any existing layout and starting a new one with inferred settings. It also sets up intervals to inform clients about graph changes and stops the layout after a specified timeout.
-   *
-   * Note that this function also starts an interval to inform the clients about changes to the layout and graph.
+   * Find the nodes that do not have their place yet: those that are new, and those that moved to other parents and children.
    */
-  async resyncLayout() {
-    if (this.disposed) {
+  findFreshNodes(): Set<string> {
+    return new Set(
+      this.graph.filterNodes(
+        (key) =>
+          !Object.hasOwn(this.settledPositions, key) ||
+          (this.graph.degree(key) > 0 &&
+            !this.graph.someEdge(key, (_edge, _attributes, source, target) =>
+              this.settledEdges.has(edgeName(source, target))
+            ))
+      )
+    );
+  }
+
+  /**
+   * Put fresh nodes next to a parent or child that has its place, and then those next to them, and so on.
+   */
+  placeNearNeighbors(fresh: ReadonlySet<string>) {
+    const waiting = new Set(fresh);
+    let placed: string[];
+    do {
+      placed = [];
+      waiting.forEach((key) => {
+        const neighbor = this.graph.findNeighbor(
+          key,
+          (other) => !waiting.has(other)
+        );
+        if (neighbor === undefined) return;
+        this.graph.mergeNodeAttributes(key, this.positionNextTo(neighbor, key));
+        placed.push(key);
+      });
+      placed.forEach((key) => waiting.delete(key));
+    } while (placed.length > 0);
+  }
+
+  /**
+   * Restarts the layout process for the graph if it has nodes or edges that the current layout does not take into account, or if the layout of an earlier session is unfinished. The layout stops once the nodes are at rest.
+   */
+  resyncLayout() {
+    if (this.disposed || this.graph.order === 0) return;
+
+    const edges = this.graph.mapEdges((_edge, _attributes, source, target) =>
+      edgeName(source, target)
+    );
+    const fresh = this.findFreshNodes();
+    const complete =
+      fresh.size === 0 && edges.every((edge) => this.settledEdges.has(edge));
+    if (complete && (!this.unfinished || this.timedOut)) return;
+
+    this.stopLayout?.();
+    const rough =
+      this.unfinished === "rough" ||
+      fresh.size > ROUGH_SHARE * this.graph.order;
+    if (!rough) this.placeNearNeighbors(fresh);
+
+    // Nodes and edges that arrive from now on do not take part in this layout.
+    const nodes = this.graph.nodes();
+    let stored = Date.now();
+    this.stopLayout = runLayout(
+      this.graph,
+      fresh,
+      rough,
+      ({ done, unfinished }) => {
+        this.scheduleCallback();
+        if (done) {
+          this.stopLayout = null;
+          this.settle(this.createStoredLayout(nodes, edges, unfinished));
+        } else if (Date.now() - stored > STORE_INTERVAL) {
+          stored = Date.now();
+          this.onStore?.(this.createStoredLayout(nodes, edges, unfinished));
+        }
+      },
+      () => this.retryLayout()
+    );
+  }
+
+  /**
+   * Create the record of the current layout that is stored for later sessions.
+   * @param nodes The nodes that took part in the layout.
+   * @param edges The names of the edges that took part in it.
+   * @param unfinished The phase with which it has to go on, or null if it is at rest.
+   */
+  createStoredLayout(
+    nodes: string[],
+    edges: string[],
+    unfinished: LayoutPhase | null
+  ): StoredLayout {
+    // Nodes that did not take part in the layout keep their places, as they may only not have arrived yet.
+    // There is one exception: if the last layout was unfinished and this one is at rest, their places do not fit anymore. They are then placed anew.
+    const keep = unfinished !== null || this.unfinished === null;
+    const positions = keep ? { ...this.settledPositions } : {};
+    const others = new Set(keep ? this.settledEdges : []);
+
+    const known = new Set(nodes);
+    others.forEach((edge) => {
+      const [source, target] = edge.split("\n");
+      // The edge was removed.
+      if (known.has(source) && known.has(target)) others.delete(edge);
+    });
+    nodes.forEach((key) => {
+      if (!this.graph.hasNode(key)) return;
+      const { x, y } = this.graph.getNodeAttributes(key);
+      positions[key] = { x, y };
+    });
+    return { positions, edges: [...others, ...edges], unfinished };
+  }
+
+  /**
+   * Keep a layout that ended, and take care of the nodes and edges that arrived in the meantime.
+   */
+  settle(layout: StoredLayout) {
+    this.settledPositions = layout.positions;
+    this.settledEdges = new Set(layout.edges);
+    this.unfinished = layout.unfinished;
+    this.timedOut = layout.unfinished !== null;
+    this.failures = 0;
+    this.graph.removeAttribute("layoutFailed");
+    this.onStore?.(layout);
+    this.debouncedResyncLayout();
+  }
+
+  /**
+   * Try a layout that failed again after a while. After several failures, the client is informed instead.
+   */
+  retryLayout() {
+    this.stopLayout = null;
+    this.failures++;
+    if (this.failures > MAX_RETRIES) {
+      this.graph.setAttribute("layoutFailed", true);
+      this.scheduleCallback();
       return;
     }
-    if (this.layout) {
-      this.layout.kill(); // Stop the layout if it's running
-      this.layout = null; // Clear the layout reference
-    }
-
-    const sensibleSettings = forceAtlas2.inferSettings(this.graph);
-    this.layout = new FA2Layout(this.graph, {
-      settings: {
-        ...sensibleSettings,
-        adjustSizes: true, // Adjust node sizes during layout
-      },
-    });
-
-    this.layout.start(); // Start the layout process
-
-    if (this.timeout) {
-      clearTimeout(this.timeout); // Clear any existing timeout
-    }
-    if (this.interval) {
-      clearInterval(this.interval); // Clear any existing interval
-    }
-
-    this.interval = setInterval(() => {
-      if (this.callback) {
-        this.callback(this.graph); // Call the callback function with the current graph
-      }
-    }, 100);
-
-    this.timeout = setTimeout(() => {
-      this.layout?.stop(); // Stop the layout after a certain time (e.g., 5 seconds)
-      if (this.interval) {
-        clearInterval(this.interval); // Clear the interval when stopping the layout
-      }
-    }, 120000); // Adjust the time as needed
+    if (this.retryTimeout) clearTimeout(this.retryTimeout);
+    this.retryTimeout = setTimeout(
+      () => this.resyncLayout(),
+      this.failures * RETRY_DELAY
+    );
   }
 
   /**
@@ -443,11 +632,12 @@ export class GraphManager {
    */
   dispose() {
     this.disposed = true;
-    this.layout?.kill();
-    this.layout = null;
-    if (this.interval) clearInterval(this.interval);
-    if (this.timeout) clearTimeout(this.timeout);
+    this.stopLayout?.();
+    this.stopLayout = null;
+    if (this.callbackTimeout) clearTimeout(this.callbackTimeout);
+    if (this.retryTimeout) clearTimeout(this.retryTimeout);
     this.callback = null;
+    this.onStore = null;
   }
 
   /**

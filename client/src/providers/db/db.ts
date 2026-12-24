@@ -3,6 +3,7 @@
  */
 
 import type { Base, Item, ItemFreshness } from "@/models";
+import type { CachedPositions, StoredLayout } from "@/models/cached-positions";
 
 const DB_NAME = "parallax";
 const DB_VERSION = 7;
@@ -45,12 +46,12 @@ function openDB(): Promise<IDBDatabase> {
         db.deleteObjectStore(BASES_STORE_NAME);
       }
       db.createObjectStore(BASES_STORE_NAME, { keyPath: "name" });
-      if (db.objectStoreNames.contains(POSITIONS_STORE_NAME)) {
-        db.deleteObjectStore(POSITIONS_STORE_NAME);
+      // In contrast to the items, the layouts cannot be loaded again from the server, so they are kept.
+      if (!db.objectStoreNames.contains(POSITIONS_STORE_NAME)) {
+        db.createObjectStore(POSITIONS_STORE_NAME, {
+          keyPath: "base",
+        });
       }
-      db.createObjectStore(POSITIONS_STORE_NAME, {
-        keyPath: "base",
-      });
 
       const itemStore = request.transaction!.objectStore(ITEMS_STORE_NAME);
 
@@ -306,49 +307,68 @@ export async function getBases(): Promise<Base[]> {
 }
 
 /**
- * Get the cached positions for a base from the indexedDB database.
- * @param base The base name to get the cached positions for.
+ * Get the cached layout for a base from the indexedDB database.
+ * @param base The base name to get the cached layout for.
+ * @returns The layout, or undefined if there is none.
  */
-export async function getCachedPositions(
+export async function getCachedLayout(
   base: string
-): Promise<[Record<string, { x: number; y: number }>, number]> {
+): Promise<StoredLayout | undefined> {
   const db = await openDB();
-  return new Promise<[Record<string, { x: number; y: number }>, number]>(
-    (resolve, reject) => {
-      const request = db
-        .transaction(POSITIONS_STORE_NAME)
-        .objectStore(POSITIONS_STORE_NAME)
-        .get(base);
+  return new Promise((resolve, reject) => {
+    const request = db
+      .transaction(POSITIONS_STORE_NAME)
+      .objectStore(POSITIONS_STORE_NAME)
+      .get(base);
 
-      request.onsuccess = () => {
-        const result = request.result;
-        if (result) {
-          resolve([result.positions, result.timestamp]);
-        } else {
-          resolve([{}, 0]);
+    request.onsuccess = () => {
+      const result = request.result as CachedPositions | undefined;
+      resolve(
+        result && {
+          positions: result.positions,
+          edges: result.edges ?? [],
+          unfinished: result.unfinished ?? null,
         }
-      };
-      request.onerror = () => reject(request.error);
-    }
-  );
+      );
+    };
+    request.onerror = () => reject(request.error);
+  });
 }
 
 /**
- * Set the cached positions for a base in the indexedDB database.
- * @param base The base name to set the cached positions for.
- * @param positions The positions to set.
+ * Whether a stored layout is finished, but not the new one, although that does not take further edges into account.
  */
-export async function setCachedPositions(
-  base: string,
-  positions: Record<string, { x: number; y: number }>
-) {
+function isBetter(stored: CachedPositions, layout: StoredLayout): boolean {
+  if (stored.unfinished !== null || layout.unfinished === null) return false;
+  const edges = new Set(stored.edges);
+  return layout.edges.every((edge) => edges.has(edge));
+}
+
+/**
+ * Set the cached layout for a base in the indexedDB database. Nothing is stored if the base was removed in the meantime, or if there is a better layout, e.g. from another window.
+ * @param base The base name to set the cached layout for.
+ * @param layout The layout.
+ */
+export async function setCachedLayout(base: string, layout: StoredLayout) {
   const db = await openDB();
-  const tx = db.transaction(POSITIONS_STORE_NAME, "readwrite");
-  tx.objectStore(POSITIONS_STORE_NAME).put({
-    base: base,
-    timestamp: Date.now(),
-    positions: positions,
-  });
+  const tx = db.transaction(
+    [BASES_STORE_NAME, POSITIONS_STORE_NAME],
+    "readwrite"
+  );
+  const positions = tx.objectStore(POSITIONS_STORE_NAME);
+  const baseRequest = tx.objectStore(BASES_STORE_NAME).getKey(base);
+  const storedRequest = positions.get(base);
+  // The requests are answered in their order, so both results are known here.
+  storedRequest.onsuccess = () => {
+    if (baseRequest.result === undefined) return;
+    const stored = storedRequest.result as CachedPositions | undefined;
+    if (stored && isBetter(stored, layout)) return;
+    positions.put({
+      base,
+      timestamp: Date.now(),
+      ...layout,
+    } satisfies CachedPositions);
+  };
   return new Promise((resolve, reject) => {
     tx.oncomplete = () => resolve(true);
     tx.onerror = () => reject(tx.error);

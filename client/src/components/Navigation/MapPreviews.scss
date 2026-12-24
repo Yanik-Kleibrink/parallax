@@ -1,0 +1,135 @@
+.map-previews {
+  position: absolute;
+  inset: 0;
+
+  overflow: hidden;
+  // The map below handles all events (see MapController).
+  pointer-events: none;
+}
+
+// The size and the position are set by MapController, which scales the preview as a whole. The design is defined in abstracts/_map.scss.
+.map-preview {
+  display: none;
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: max-content;
+  transform-origin: 0 0;
+
+  font-size: $map-font-size;
+  line-height: $map-line-height;
+
+  &[data-match] {
+    z-index: 1;
+  }
+
+  &[data-focused] {
+    z-index: 2;
+  }
+
+  &--item {
+    background-color: $color-content;
+    border: 1px solid $color-border-light;
+    border-radius: $map-border-radius;
+  }
+
+  &--item[data-focused] {
+    box-shadow: $map-shadow;
+  }
+
+  &--tag[data-focused] .tag-pill {
+    box-shadow:
+      0 0 0 2px $color-content,
+      $map-shadow;
+  }
+
+  // Only the content is dimmed, as the lines of the map would otherwise shine through.
+  &[data-dimmed] {
+    & .map-preview__content,
+    & .tag-pill > * {
+      opacity: $map-dimmed-opacity;
+    }
+  }
+
+  &__content {
+    display: flex;
+    align-items: center;
+    gap: $map-gap;
+
+    padding: $map-padding;
+  }
+
+  &__icon {
+    flex: none;
+    width: $map-icon-size;
+    height: $map-icon-size;
+
+    mask-size: contain;
+    mask-repeat: no-repeat;
+    mask-position: center;
+  }
+
+  &__text {
+    display: flex;
+    flex-direction: column;
+
+    max-width: $map-text-width;
+
+    // The width is set to the one of the longest line, so nothing may wrap differently then.
+    box-sizing: content-box;
+
+    & .child-statistics {
+      justify-content: flex-start;
+
+      // As wide as the row, which is measured.
+      width: auto;
+    }
+  }
+
+  &__title {
+    font-weight: 600;
+    text-wrap: balance;
+    overflow-wrap: break-word;
+
+    // Text sets its own wrapping, which would unbalance the lines.
+    & * {
+      text-wrap: inherit;
+    }
+  }
+
+  &__detail {
+    font-size: $map-font-size-small;
+    color: $color-text-secondary;
+  }
+}
+
+// A preview unfolds from its icon, which itself does not move.
+@media (prefers-reduced-motion: no-preference) {
+  .map-preview[data-opening] {
+    animation: map-preview-unfold $default_animation_length $default-easing;
+
+    & .map-preview__text,
+    & .tag-pill__title,
+    & .tag-pill__count {
+      animation: map-preview-text $default_animation_length $default-easing;
+    }
+  }
+}
+
+@keyframes map-preview-unfold {
+  from {
+    // About the area of the icon.
+    clip-path: inset(12% 76% 12% 2% round $map-border-radius);
+  }
+
+  to {
+    clip-path: inset(0 round $map-border-radius);
+  }
+}
+
+@keyframes map-preview-text {
+  from {
+    opacity: 0;
+    translate: (-$map-gap) 0;
+  }
+}

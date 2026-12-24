@@ -9,6 +9,8 @@ $default-padding: 1rem;
 $default-minimized-node-size: 5rem;
 
 $default_animation_length: 0.3s;
+// Starts fast and ends slowly, for elements that appear.
+$default-easing: cubic-bezier(0.2, 0.8, 0.2, 1);
 
 $breakpoint-mobile: 200ch;
 
@@ -21,3 +23,7 @@ $tqf-sidebar-width: min(
   calc(100cqw - $max-width - $tqf-sidebar-gap),
   0.5 * $max-width
 );
+
+// The search field of the map. The list of results is as wide and lies above it.
+$map-search-field-height: 3rem;
+$map-search-width: 50ch;

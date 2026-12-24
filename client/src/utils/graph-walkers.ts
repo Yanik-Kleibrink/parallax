@@ -1,4 +1,8 @@
-import type { ItemFlavor } from "@/models";
+import {
+  toMiniNodeFlavor,
+  type ItemFlavor,
+  type MiniNodeFlavor,
+} from "@/models";
 
 import Graph from "graphology";
 
@@ -62,4 +66,22 @@ export function getNonConstituentChildren(
   }
 
   return childrenFocusNode;
+}
+
+/**
+ * Count the nodes of each flavor.
+ * @param nodes The nodes with their flavors, as found by the functions above.
+ * @param exclude The node they were found from, which is not counted.
+ */
+export function countFlavors(
+  nodes: Map<string, ItemFlavor>,
+  exclude: string
+): Map<MiniNodeFlavor, number> {
+  const counts = new Map<MiniNodeFlavor, number>();
+  nodes.forEach((flavor, key) => {
+    if (key === exclude || flavor === undefined) return;
+    const name = toMiniNodeFlavor(flavor);
+    counts.set(name, (counts.get(name) ?? 0) + 1);
+  });
+  return counts;
 }

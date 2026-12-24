@@ -1,0 +1,77 @@
+$padding: 0.5 * $default-padding;
+$icon-size: 1rem;
+
+.map-search {
+  position: absolute;
+  // Above the search field (see Sidebar.scss).
+  bottom: calc(#{$default-padding} + #{$map-search-field-height} + 0.5rem);
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 20;
+
+  width: min($map-search-width, calc(100% - 2 * #{$default-padding}));
+  max-height: 40%;
+  overflow-y: auto;
+  padding: $padding;
+
+  @include floating-box;
+
+  &__total {
+    padding: $padding;
+    color: $color-text-secondary;
+  }
+
+  &__view,
+  &__item {
+    display: flex;
+    align-items: center;
+    gap: $padding;
+
+    width: 100%;
+    padding: $padding;
+
+    text-align: start;
+    background: none;
+    border: none;
+    border-radius: $padding;
+
+    // Also set for links, which are otherwise underlined.
+    &,
+    &:hover,
+    &:focus {
+      color: $color-text-primary;
+      text-decoration: none;
+    }
+
+    &:hover,
+    &:focus-visible {
+      background-color: $color-hover;
+    }
+  }
+
+  &__view {
+    &__icon {
+      flex: none;
+      width: $icon-size;
+      height: $icon-size;
+    }
+
+    &__title {
+      flex-grow: 1;
+      min-width: 0;
+    }
+
+    &__count {
+      color: $color-text-secondary;
+      font-variant-numeric: tabular-nums;
+    }
+  }
+
+  &__items {
+    margin: 0;
+    // Aligned with the titles of the views.
+    padding: 0 0 0 calc(#{$icon-size} + #{$padding});
+
+    list-style: none;
+  }
+}
