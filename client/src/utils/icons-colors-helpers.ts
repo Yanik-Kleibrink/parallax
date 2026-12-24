@@ -164,10 +164,10 @@ function getIconForFlavorPath(
     return "/src/assets/knowledge.svg";
   }
   if (flavor === "Constituent") {
-    return "/src/assets/error.svg";
+    return "/src/assets/error-mini.svg";
   }
   if (flavor === "Unknown") {
-    return "/src/assets/error.svg";
+    return "/src/assets/error-mini.svg";
   }
   if ("Research" in flavor) {
     return `/src/assets/research-${flavor["Research"].toLowerCase()}.svg`;
@@ -196,7 +196,7 @@ function getIconForFlavorPath(
     }
     return `/src/assets/paper-${flavor["Article"]["read_state"].toLowerCase()}-${flavor["Article"]["desire_state"].toLowerCase()}.svg`;
   }
-  return "/src/assets/error.svg";
+  return "/src/assets/error-mini.svg";
 }
 
 /**
