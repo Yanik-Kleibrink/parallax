@@ -1,6 +1,6 @@
-// The design that the previews of items and tags on the map share (see MapCards.scss and TagPill.scss).
+// The design that the previews of items and tags on the map share (see MapPreviews.scss and TagPill.scss).
 //
-// All lengths are in px, as MapPreviews scales a preview as a whole. The icon has to lie exactly on the one of the map: if you change its size, the padding on its left, or the border, adapt CARD_ICON in preview-layout.ts.
+// All lengths are in px, as MapController scales a preview as a whole. The icon has to lie exactly on the one of the map: if you change its size, the padding on its left, or the border, adapt PREVIEW_ICON in preview-plan.ts.
 
 $map-icon-size: 40px;
 $map-icon-size-small: 20px;

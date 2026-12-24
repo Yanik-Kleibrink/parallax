@@ -1,7 +1,7 @@
 import { StructuredContentRenderer } from "@/components";
 import type { StructuredContent } from "@/models";
 import { getMainColorForFlavor, getMiniIconForFlavorReact } from "@/utils";
-import type { ViewResults } from "./map-data";
+import type { ViewResults } from "./MapData";
 
 import { useState, type Ref } from "react";
 import { flushSync } from "react-dom";
@@ -74,7 +74,7 @@ export function MapSearch({
                     to={`/${baseName}/${result.key}`}
                   >
                     <span>
-                      <Title title={result.preview.title} />
+                      <Title title={result.content.title} />
                     </span>
                   </Link>
                 </li>

@@ -6,7 +6,7 @@ import {
   getIconForFlavorURL,
   previewOfItem,
   previewOfTag,
-  type MapPreview,
+  type PreviewContent,
 } from "@/utils";
 
 import { runLayout } from "./layout";
@@ -25,7 +25,7 @@ export type NodeAttributes = {
   staleNode: boolean;
   type: "pictogram";
   // What the preview on the map shows, or null if the item is not known (yet).
-  preview: MapPreview | null;
+  preview: PreviewContent | null;
   // This is set when the item originates from the cache, so that we can give server updates precedence.
   //
   // It is only used for item nodes, not for tag nodes, which are always generated from the item content.

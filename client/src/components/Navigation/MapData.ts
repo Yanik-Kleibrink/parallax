@@ -3,25 +3,34 @@
  */
 
 import type { MiniNodeFlavor, StructuredContent } from "@/models";
-import type { Graph, NodeAttributes } from "@/providers";
+import { isLargeItem, type Graph, type NodeAttributes } from "@/providers";
 import {
   containsWords,
   countFlavors,
   getNonConstituentChildren,
   getQueryWords,
-  type MapPreview,
+  type PreviewContent,
   type PreviewKind,
 } from "@/utils";
-import { kindOf } from "./map-previews";
+
+/**
+ * Get the kind of a node, which determines the design of its preview.
+ */
+export function getKind({
+  flavor,
+}: Pick<NodeAttributes, "flavor">): PreviewKind {
+  if (flavor === "Tag" || flavor === "Unknown") return "tag";
+  return isLargeItem(flavor) ? "large" : "reference";
+}
 
 /**
  * What the preview of a node shows. The object is replaced only if its content changes.
  */
-export type CardData = {
+export type PreviewData = {
   key: string;
   kind: PreviewKind;
   flavor: NodeAttributes["flavor"];
-  preview: MapPreview;
+  content: PreviewContent;
   counts: Map<MiniNodeFlavor, number>;
 };
 
@@ -37,31 +46,34 @@ function sameContent(a: unknown, b: unknown): boolean {
  * @param graph The graph.
  * @param previous The previews collected before. They are reused where nothing changed, and returned as a whole if nothing changed at all.
  */
-export function collectCards(graph: Graph, previous: CardData[]): CardData[] {
-  const old = new Map(previous.map((card) => [card.key, card]));
-  const cards: CardData[] = [];
+export function collectPreviews(
+  graph: Graph,
+  previous: PreviewData[]
+): PreviewData[] {
+  const old = new Map(previous.map((preview) => [preview.key, preview]));
+  const previews: PreviewData[] = [];
   graph.forEachNode((key, attributes) => {
-    const { preview, flavor } = attributes;
+    const { preview: content, flavor } = attributes;
     // The item has not arrived yet, or it does not exist.
-    if (!preview) return;
+    if (!content) return;
     const counts = countFlavors(getNonConstituentChildren(graph, key), key);
     const last = old.get(key);
     const unchanged =
       last &&
-      sameContent(last.preview, preview) &&
+      sameContent(last.content, content) &&
       sameContent(last.flavor, flavor) &&
       last.counts.size === counts.size &&
       [...counts].every(([name, count]) => last.counts.get(name) === count);
-    cards.push(
+    previews.push(
       unchanged
         ? last
-        : { key, kind: kindOf(attributes), flavor, preview, counts }
+        : { key, kind: getKind(attributes), flavor, content, counts }
     );
   });
   const same =
-    cards.length === previous.length &&
-    cards.every((card, i) => card === previous[i]);
-  return same ? previous : cards;
+    previews.length === previous.length &&
+    previews.every((preview, i) => preview === previous[i]);
+  return same ? previous : previews;
 }
 
 /**
@@ -70,20 +82,20 @@ export function collectCards(graph: Graph, previous: CardData[]): CardData[] {
 export type ViewResults = {
   key: string | null;
   title: StructuredContent[] | null;
-  results: CardData[];
+  results: PreviewData[];
 };
 
 /**
  * Find the items that match a query. Tags only group items, so they are not searched.
  */
-export function findItems(cards: CardData[], query: string): Set<string> {
+export function findItems(previews: PreviewData[], query: string): Set<string> {
   const words = getQueryWords(query);
   if (words.length === 0) return new Set();
   return new Set(
-    cards
+    previews
       .filter(
-        ({ kind, preview }) =>
-          kind !== "tag" && containsWords(preview.searchText, words)
+        ({ kind, content }) =>
+          kind !== "tag" && containsWords(content.searchText, words)
       )
       .map(({ key }) => key)
   );
@@ -94,25 +106,36 @@ export function findItems(cards: CardData[], query: string): Set<string> {
  */
 export function groupByView(
   graph: Graph,
-  cards: CardData[],
+  previews: PreviewData[],
   matches: ReadonlySet<string>
 ): ViewResults[] {
-  const found = cards.filter(({ key }) => matches.has(key));
+  const found = previews.filter(({ key }) => matches.has(key));
   const rest = new Set(found);
   const views: ViewResults[] = [];
-  for (const { key, flavor, preview } of cards) {
+  for (const { key, flavor, content } of previews) {
     if (typeof flavor === "string" || !("View" in flavor)) continue;
     // The graph can be ahead of the previews, which are collected from time to time.
     if (!graph.hasNode(key)) continue;
     const children = getNonConstituentChildren(graph, key);
     const results = found.filter(
-      (card) => card.key !== key && children.has(card.key)
+      (preview) => preview.key !== key && children.has(preview.key)
     );
     if (results.length === 0) continue;
-    results.forEach((card) => rest.delete(card));
-    views.push({ key, title: preview.title, results });
+    results.forEach((preview) => rest.delete(preview));
+    views.push({ key, title: content.title, results });
   }
   views.sort((a, b) => b.results.length - a.results.length);
   if (rest.size > 0) views.push({ key: null, title: null, results: [...rest] });
   return views;
+}
+
+/**
+ * Whether two sets have the same elements.
+ */
+export function sameKeys(
+  a: ReadonlySet<string> | null,
+  b: ReadonlySet<string> | null
+): boolean {
+  if (a === null || b === null) return a === b;
+  return a.size === b.size && [...a].every((key) => b.has(key));
 }

@@ -6,15 +6,16 @@ import {
   type GraphAttributes,
 } from "@/providers";
 import { getNonConstituentParents, getNonConstituentChildren } from "@/utils";
-import { MapCards } from "./MapCards";
+import { MapPreviews } from "./MapPreviews";
 import { MapSearch } from "./MapSearch";
 import {
-  collectCards,
+  collectPreviews,
   findItems,
   groupByView,
-  type CardData,
-} from "./map-data";
-import { MapPreviews, sameKeys, type Focus } from "./map-previews";
+  sameKeys,
+  type PreviewData,
+} from "./MapData";
+import { MapController, type Focus } from "./MapController";
 
 import { useContext, useEffect, useMemo, useRef, useState } from "react";
 import { useNavigate } from "react-router";
@@ -37,7 +38,7 @@ const SEARCH_DELAY = 220;
 /**
  * How often (ms) the previews are updated while items arrive.
  */
-const CARDS_INTERVAL = 300;
+const PREVIEWS_INTERVAL = 300;
 
 /**
  * The content of the map: loads the graph and handles the events, the search, and the previews.
@@ -60,9 +61,9 @@ export function GraphController({
   setTemporaryDefaultNode: (node: string | null) => void;
 }) {
   const sigma = useSigma<NodeAttributes, EdgeAttributes, GraphAttributes>();
-  const previews = useMemo(() => new MapPreviews(sigma), [sigma]);
+  const controller = useMemo(() => new MapController(sigma), [sigma]);
 
-  const [cards, setCards] = useState<CardData[]>([]);
+  const [previews, setPreviews] = useState<PreviewData[]>([]);
   const [relatedNodes, setRelatedNodes] = useState<ReadonlySet<string> | null>(
     null
   );
@@ -85,7 +86,7 @@ export function GraphController({
 
   const emphasizedNode = highlightNode ?? focusNode;
 
-  useEffect(() => previews.attach(), [previews]);
+  useEffect(() => controller.attach(), [controller]);
 
   // We directly use the setGraph method of sigma as this does not copy the graph but replaces it.
   // This is important for ensuring that event listeners are not lost when the graph is updated.
@@ -100,8 +101,8 @@ export function GraphController({
       latest = graph;
       timeout ??= setTimeout(() => {
         timeout = null;
-        setCards((previous) => collectCards(latest!, previous));
-      }, CARDS_INTERVAL);
+        setPreviews((previous) => collectPreviews(latest!, previous));
+      }, PREVIEWS_INTERVAL);
     });
     return () => {
       unsubscribe();
@@ -145,13 +146,13 @@ export function GraphController({
 
   // The items that contain the query, or, if there are none, similar ones. Null without a search or while it is not known yet.
   const matches = useMemo(() => {
-    if (!query || cards.length === 0) return null;
-    const exact = findItems(cards, query);
+    if (!query || previews.length === 0) return null;
+    const exact = findItems(previews, query);
     if (exact.size > 0) return exact;
     if (similar?.query !== query) return null;
-    const known = new Set(cards.map(({ key }) => key));
+    const known = new Set(previews.map(({ key }) => key));
     return new Set(similar.keys.filter((key) => known.has(key)));
-  }, [query, cards, similar]);
+  }, [query, previews, similar]);
 
   let summary = "";
   if (matches) {
@@ -162,8 +163,8 @@ export function GraphController({
   }
 
   const views = useMemo(
-    () => (matches ? groupByView(sigma.getGraph(), cards, matches) : []),
-    [sigma, cards, matches]
+    () => (matches ? groupByView(sigma.getGraph(), previews, matches) : []),
+    [sigma, previews, matches]
   );
 
   useEffect(() => {
@@ -176,9 +177,9 @@ export function GraphController({
           : "preview";
       focus = { key: emphasizedNode, related: relatedNodes, shownAs };
     }
-    previews.setEmphasis({ focus, matches });
+    controller.setEmphasis({ focus, matches });
   }, [
-    previews,
+    controller,
     emphasizedNode,
     relatedNodes,
     matches,
@@ -189,7 +190,7 @@ export function GraphController({
   const flyTo = (keys: Iterable<string>) => {
     const panel = searchPanel.current;
     const map = sigma.getContainer().getBoundingClientRect();
-    previews.flyTo(
+    controller.flyTo(
       keys,
       panel ? map.bottom - panel.getBoundingClientRect().top : 0
     );
@@ -200,7 +201,7 @@ export function GraphController({
     if (flownTo.current === query) return;
     if (!query) {
       flownTo.current = "";
-      previews.flyHome();
+      controller.camera.flyHome();
     } else if (matches && matches.size > 0) {
       // Without results, the map still waits for items that have not arrived yet.
       flownTo.current = query;
@@ -248,7 +249,7 @@ export function GraphController({
 
   return (
     <>
-      <MapCards cards={cards} previews={previews} />
+      <MapPreviews previews={previews} controller={controller} />
       <div className="visually-hidden" role="status">
         {summary}
       </div>
@@ -271,7 +272,7 @@ export function GraphController({
           className="navigation__home button button--round"
           title="Show the whole map"
           aria-label="Show the whole map"
-          onClick={() => previews.flyHome()}
+          onClick={() => controller.camera.flyHome()}
         >
           <ArrowsFullscreen />
         </button>
@@ -307,7 +308,7 @@ const sigmaSettings = {
   nodeProgramClasses: {
     pictogram: NodePictogramProgram,
   },
-  // MapPreviews sets the sizes of the icons in px.
+  // MapController sets the sizes of the icons in px.
   itemSizesReference: "screen",
   zoomToSizeRatioFunction: () => 1,
 } satisfies Partial<Settings<NodeAttributes, EdgeAttributes, GraphAttributes>>;

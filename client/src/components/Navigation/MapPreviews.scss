@@ -1,14 +1,14 @@
-.map-cards {
+.map-previews {
   position: absolute;
   inset: 0;
 
   overflow: hidden;
-  // The map below handles all events (see MapPreviews).
+  // The map below handles all events (see MapController).
   pointer-events: none;
 }
 
-// The size and the position are set by MapPreviews, which scales the preview as a whole. The design is defined in abstracts/_map.scss.
-.map-card {
+// The size and the position are set by MapController, which scales the preview as a whole. The design is defined in abstracts/_map.scss.
+.map-preview {
   display: none;
   position: absolute;
   top: 0;
@@ -45,7 +45,7 @@
 
   // Only the content is dimmed, as the lines of the map would otherwise shine through.
   &[data-dimmed] {
-    & .map-card__content,
+    & .map-preview__content,
     & .tag-pill > * {
       opacity: $map-dimmed-opacity;
     }
@@ -105,18 +105,18 @@
 
 // A preview unfolds from its icon, which itself does not move.
 @media (prefers-reduced-motion: no-preference) {
-  .map-card[data-opening] {
-    animation: map-card-unfold $default_animation_length $default-easing;
+  .map-preview[data-opening] {
+    animation: map-preview-unfold $default_animation_length $default-easing;
 
-    & .map-card__text,
+    & .map-preview__text,
     & .tag-pill__title,
     & .tag-pill__count {
-      animation: map-card-text $default_animation_length $default-easing;
+      animation: map-preview-text $default_animation_length $default-easing;
     }
   }
 }
 
-@keyframes map-card-unfold {
+@keyframes map-preview-unfold {
   from {
     // About the area of the icon.
     clip-path: inset(12% 76% 12% 2% round $map-border-radius);
@@ -127,7 +127,7 @@
   }
 }
 
-@keyframes map-card-text {
+@keyframes map-preview-text {
   from {
     opacity: 0;
     translate: (-$map-gap) 0;

@@ -1,7 +1,7 @@
 /**
  * This file determines what the preview of a node on the map shows, and by which text the search finds it.
  *
- * The graph manager calls it whenever an item changes and stores the result in the node of the graph. There, the map reads it for the previews (see MapCards) and for the search (see map-data.ts). NodePreview, which shows a node outside the map, does not use it, as it loads the whole item.
+ * The graph manager calls it whenever an item changes and stores the result in the node of the graph. There, the map reads it for the previews (see MapPreviews) and for the search (see MapData.ts). NodePreview, which shows a node outside the map, does not use it, as it loads the whole item.
  */
 
 import type { CitationType, Item, StructuredContent, Tag } from "@/models";
@@ -10,7 +10,7 @@ import { getSearchText, shortenAuthors } from "./search-text";
 /**
  * What the preview of a node on the map shows. It is stored in the graph, so that the map does not have to load each item again.
  */
-export type MapPreview = {
+export type PreviewContent = {
   title: StructuredContent[];
   subtype: CitationType | null;
   // The text by which the search finds the item (see getSearchText). It is empty for tags, which are not searched.
@@ -33,7 +33,7 @@ function toInlineTitle(title: StructuredContent[]): StructuredContent[] {
 /**
  * Get what the preview of an item shows.
  */
-export function previewOfItem(item: Item): MapPreview {
+export function previewOfItem(item: Item): PreviewContent {
   const citation = item.citation_information;
   const searchText = getSearchText(item.key, item);
 
@@ -65,7 +65,7 @@ export function previewOfItem(item: Item): MapPreview {
 /**
  * Get what the preview of a tag shows.
  */
-export function previewOfTag(tag: Tag): MapPreview {
+export function previewOfTag(tag: Tag): PreviewContent {
   return {
     title: toInlineTitle(tag.title),
     subtype: null,

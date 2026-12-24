@@ -1,7 +1,7 @@
 /**
  * This file contains the geometry of the previews on the map: how large the icon of a node is at some zoom, and from which zoom on there is room for its preview.
  *
- * It neither knows the graph nor the DOM, so that it can run in a web worker (see preview-layout.worker.ts).
+ * It neither knows the graph nor the DOM, so that it can run in a web worker (see preview-plan.worker.ts).
  *
  * The zoom is always given as the scale of the map, i.e., the number of pixels per unit of the graph. It hence means the same in a small sidebar and on a large screen.
  */
@@ -39,17 +39,19 @@ export type PreviewPlan = {
  *
  * They have to agree with the constants in styles/abstracts/_map.scss.
  */
-export const CARD_ICON: Record<PreviewKind, { size: number; anchor: number }> =
-  {
-    large: { size: 40, anchor: 31 },
-    reference: { size: 40, anchor: 31 },
-    tag: { size: 20, anchor: 20 },
-  };
+export const PREVIEW_ICON: Record<
+  PreviewKind,
+  { size: number; anchor: number }
+> = {
+  large: { size: 40, anchor: 31 },
+  reference: { size: 40, anchor: 31 },
+  tag: { size: 20, anchor: 20 },
+};
 
 /**
  * Below this scale, the icons shrink with the map, so that a small map (e.g. in the sidebar) is a smaller copy of a large one instead of a crowded one.
  */
-const FULL_MAP_SCALE = 0.45;
+export const FULL_MAP_SCALE = 0.45;
 
 /**
  * The largest scale to which the search zooms in, where a single result is still shown with its surroundings.
@@ -93,10 +95,10 @@ const SPREAD_SCALE = 6;
 const LARGE_SPREAD_SCALE = 2.5;
 
 /**
- * The bounds for the largest scale.
+ * The scale at which zooming in ends lies between these two.
  */
-export const MIN_MAX_SCALE = 7;
-const MAX_MAX_SCALE = 20;
+export const SMALLEST_ZOOM_LIMIT = 7;
+const LARGEST_ZOOM_LIMIT = 20;
 
 /**
  * The room (px) between two previews.
@@ -108,10 +110,24 @@ const GAP = 3;
  */
 const TOLERANCE = 6;
 
-// The scales at which it is checked whether further previews fit.
+/**
+ * Zooming in ends a bit after this share of the previews is open. The last few would need a much larger scale.
+ */
+const OPEN_SHARE = 0.99;
+const ZOOM_RESERVE = 1.15;
+
+/**
+ * How overlapping previews are pushed apart (see spread): the share of the overlap by which each of the two moves per round, and the largest number of rounds.
+ */
+const PUSH_SHARE = 0.3;
+const MAX_ROUNDS = 600;
+
+// The scales at which it is checked whether further previews fit. Below the first one, none is readable.
+const FIRST_SCALE = 0.8;
+const SCALE_STEP = 1.05;
 const SCALES: number[] = [];
-for (let scale = 0.8; scale <= MAX_MAX_SCALE; scale *= 1.05) {
-  SCALES.push(scale);
+for (let s = FIRST_SCALE; s <= LARGEST_ZOOM_LIMIT; s *= SCALE_STEP) {
+  SCALES.push(s);
 }
 
 /**
@@ -141,15 +157,18 @@ export function iconSize(
  *
  * The icon in the preview is then exactly as large as the icon on the map.
  */
-export function cardScale(
+export function previewScale(
   kind: PreviewKind,
   scale: number,
   match: boolean = false
 ): number {
-  return iconSize(kind, scale, match) / CARD_ICON[kind].size;
+  return iconSize(kind, scale, match) / PREVIEW_ICON[kind].size;
 }
 
-type Rect = [left: number, top: number, right: number, bottom: number];
+/**
+ * An area of the map in px.
+ */
+export type Rect = [left: number, top: number, right: number, bottom: number];
 
 function overlap(a: Rect, b: Rect, gap: number): boolean {
   return (
@@ -163,16 +182,16 @@ function overlap(a: Rect, b: Rect, gap: number): boolean {
 /**
  * Get the area of the preview of a node, in pixels from the origin of the graph.
  */
-function cardRect(
+function previewRect(
   node: PreviewNode,
   position: Point,
   scale: number,
   match: boolean
 ): Rect {
-  const size = cardScale(node.kind, scale, match);
+  const size = previewScale(node.kind, scale, match);
   const x = position.x * scale;
   const y = position.y * scale;
-  const { anchor } = CARD_ICON[node.kind];
+  const { anchor } = PREVIEW_ICON[node.kind];
   return [
     x - anchor * size,
     y - (node.height / 2) * size,
@@ -199,7 +218,7 @@ function iconRect(
  * The algorithm looks at the map as it is at two fixed scales and works on the rectangles that the previews cover there:
  *
  * 1. At LARGE_SPREAD_SCALE, only the previews of large items are open. An icon of another node below such a preview moves up or down to its nearer edge.
- * 2. At SPREAD_SCALE, all previews should be open. In each round, every pair of overlapping previews is pushed apart, each of the two by 30% of the overlap, and along the axis in which they overlap less, as this is the shortest way. A push can cause new overlaps with other previews, so the rounds are repeated until nothing overlaps, at most 600 times.
+ * 2. At SPREAD_SCALE, all previews should be open. In each round, every pair of overlapping previews is pushed apart, each of the two by a share of the overlap (PUSH_SHARE), and along the axis in which they overlap less, as this is the shortest way. A push can cause new overlaps with other previews, so the rounds are repeated until nothing overlaps, at most MAX_ROUNDS times.
  *
  * To find the overlapping pairs quickly, the nodes are sorted by x in each round. A preview is then only compared with the next ones, up to the width of the widest preview.
  *
@@ -213,7 +232,7 @@ function spread(nodes: PreviewNode[]): Point[] {
   // Keep the place of the previews of large items free, as they are the first to be read.
   nodes.forEach((large, i) => {
     if (large.kind !== "large") return;
-    const area = cardRect(large, positions[i], LARGE_SPREAD_SCALE, false);
+    const area = previewRect(large, positions[i], LARGE_SPREAD_SCALE, false);
     nodes.forEach((node, j) => {
       if (node.kind === "large") return;
       const icon = iconRect(node, positions[j], LARGE_SPREAD_SCALE, false);
@@ -227,8 +246,8 @@ function spread(nodes: PreviewNode[]): Point[] {
 
   // Now push overlapping previews apart, along the direction in which they overlap less.
   const sizes = nodes.map((node) => {
-    const size = cardScale(node.kind, SPREAD_SCALE);
-    const { anchor } = CARD_ICON[node.kind];
+    const size = previewScale(node.kind, SPREAD_SCALE);
+    const { anchor } = PREVIEW_ICON[node.kind];
     return {
       left: anchor * size + GAP,
       right: (node.width - anchor) * size + GAP,
@@ -240,7 +259,7 @@ function spread(nodes: PreviewNode[]): Point[] {
   const order = nodes.map((_, i) => i);
   const reach = Math.max(0, ...sizes.map(({ left, right }) => left + right));
 
-  for (let round = 0; round < 600; round++) {
+  for (let round = 0; round < MAX_ROUNDS; round++) {
     let overlaps = false;
     order.sort((a, b) => xs[a] - xs[b] || a - b);
     for (let p = 0; p < order.length; p++) {
@@ -254,12 +273,12 @@ function spread(nodes: PreviewNode[]): Point[] {
         if (dx <= 0) continue;
         overlaps = true;
         if (dy <= dx) {
-          const step = (ys[j] >= ys[i] ? 1 : -1) * dy * 0.3;
+          const step = (ys[j] >= ys[i] ? 1 : -1) * dy * PUSH_SHARE;
           ys[i] -= step;
           ys[j] += step;
         } else {
-          xs[i] -= dx * 0.3;
-          xs[j] += dx * 0.3;
+          xs[i] -= dx * PUSH_SHARE;
+          xs[j] += dx * PUSH_SHARE;
         }
       }
     }
@@ -284,9 +303,9 @@ function findNeighbors(
   const extents = nodes.map((node, i) => {
     const readable = isMatch[i] ? MATCH_READABLE : READABLE[node.kind];
     const scale =
-      SCALES.find((s) => cardScale(node.kind, s, isMatch[i]) >= readable) ??
-      MAX_MAX_SCALE;
-    const [left, top, right] = cardRect(
+      SCALES.find((s) => previewScale(node.kind, s, isMatch[i]) >= readable) ??
+      LARGEST_ZOOM_LIMIT;
+    const [left, top, right] = previewRect(
       node,
       { x: 0, y: 0 },
       scale,
@@ -360,15 +379,15 @@ function findOpenings(
     const icons = nodes.map((node, i) =>
       iconRect(node, positions[i], scale, isMatch[i])
     );
-    const cards = nodes.map((node, i) =>
-      cardRect(node, positions[i], scale, isMatch[i])
+    const areas = nodes.map((node, i) =>
+      previewRect(node, positions[i], scale, isMatch[i])
     );
     for (const i of order) {
       if (openings.has(i)) continue;
       const { kind } = nodes[i];
       const match = isMatch[i];
       if (
-        cardScale(kind, scale, match) <
+        previewScale(kind, scale, match) <
         (match ? MATCH_READABLE : READABLE[kind])
       ) {
         continue;
@@ -377,12 +396,12 @@ function findOpenings(
       const blocked = neighbors[i].some((j) => {
         // Search results may cover all other nodes, which are dimmed.
         if (match && !isMatch[j]) return false;
-        if (overlap(cards[i], icons[j], gap)) return true;
+        if (overlap(areas[i], icons[j], gap)) return true;
         // The place of a large item stays free, even if its preview does not fit yet.
         const reserved =
           openings.has(j) ||
           (!match && kind !== "large" && nodes[j].kind === "large");
-        return reserved && overlap(cards[i], cards[j], gap);
+        return reserved && overlap(areas[i], areas[j], gap);
       });
       if (!blocked) openings.set(i, scale);
     }
@@ -411,7 +430,8 @@ export function planPreviews(
   const openings = findOpenings(nodes, positions, isMatch, isOpen);
 
   const scales = [...openings.values()].sort((a, b) => a - b);
-  const last = scales[Math.floor(scales.length * 0.99)] ?? MIN_MAX_SCALE;
+  const last =
+    scales[Math.floor(scales.length * OPEN_SHARE)] ?? SMALLEST_ZOOM_LIMIT;
 
   return {
     offsets: Object.fromEntries(
@@ -423,6 +443,9 @@ export function planPreviews(
     opensAt: Object.fromEntries(
       [...openings].map(([i, scale]) => [nodes[i].key, scale])
     ),
-    maxScale: Math.min(MAX_MAX_SCALE, Math.max(MIN_MAX_SCALE, last * 1.15)),
+    maxScale: Math.min(
+      LARGEST_ZOOM_LIMIT,
+      Math.max(SMALLEST_ZOOM_LIMIT, last * ZOOM_RESERVE)
+    ),
   };
 }
